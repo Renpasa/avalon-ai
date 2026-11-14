@@ -105,8 +105,15 @@ describe('Synthetic Isolation & Variant B Prototype Tests', () => {
           const allowedByAvalonRules = legalVis.canSee.includes(owner.id);
           assert.equal(
             serialized.includes(roleCanary),
+            false,
+            `5P pair (viewer=${viewer.id} [${viewer.role}], owner=${owner.id} [${owner.role}]): viewer must NEVER see another seat's private role canary`
+          );
+          assert.equal(
+            view.knownSeats.some(
+              (s) => s.seatId === owner.id && s.label === legalVis.labels[owner.id]
+            ),
             allowedByAvalonRules,
-            `5P pair (viewer=${viewer.id} [${viewer.role}], owner=${owner.id} [${owner.role}]): role canary visibility mismatch`
+            `5P pair (viewer=${viewer.id} [${viewer.role}], owner=${owner.id} [${owner.role}]): legal night-sight label visibility mismatch`
           );
           assert.equal(
             serialized.includes(memStmtCanary),
@@ -165,8 +172,15 @@ describe('Synthetic Isolation & Variant B Prototype Tests', () => {
           const allowedByAvalonRules = legalVis.canSee.includes(owner.id);
           assert.equal(
             serialized.includes(roleCanary),
+            false,
+            `7P pair (viewer=${viewer.id} [${viewer.role}], owner=${owner.id} [${owner.role}]): viewer must NEVER see another seat's private role canary`
+          );
+          assert.equal(
+            view.knownSeats.some(
+              (s) => s.seatId === owner.id && s.label === legalVis.labels[owner.id]
+            ),
             allowedByAvalonRules,
-            `7P pair (viewer=${viewer.id} [${viewer.role}], owner=${owner.id} [${owner.role}]): role canary visibility mismatch`
+            `7P pair (viewer=${viewer.id} [${viewer.role}], owner=${owner.id} [${owner.role}]): legal night-sight label visibility mismatch`
           );
           assert.equal(
             serialized.includes(memStmtCanary),
@@ -282,6 +296,17 @@ describe('Synthetic Isolation & Variant B Prototype Tests', () => {
         challengeReply,
         PROVIDER_ADAPTERS
       );
+      const chatLenAfterFirstReply = state.chatHistory.length;
+      const votesAfterFirstReply = { ...state.round1TableTalk!.preparedVotes };
+      const stateAfterDuplicateReply = applyRound1HumanQuickReply(
+        state,
+        players,
+        config,
+        r1Talk.quickReplies.find((r) => r.stance === 'support')!,
+        PROVIDER_ADAPTERS
+      );
+      assert.equal(stateAfterDuplicateReply.chatHistory.length, chatLenAfterFirstReply);
+      assert.deepEqual(stateAfterDuplicateReply.round1TableTalk!.preparedVotes, votesAfterFirstReply);
 
       assert.ok(cedarSpy.mock.callCount() > 0, 'mock-cedar adapter must be invoked');
       assert.ok(emberSpy.mock.callCount() > 0, 'mock-ember adapter must be invoked');
@@ -297,6 +322,11 @@ describe('Synthetic Isolation & Variant B Prototype Tests', () => {
         const serialized = JSON.stringify(view);
         for (const p of players) {
           if (p.id !== view.seatId) {
+            assert.equal(
+              serialized.includes(`ROLE_CANARY_SPY_SEAT_${p.id}`),
+              false,
+              `mock-cedar call for seat ${view.seatId} leaked role canary of seat ${p.id}`
+            );
             assert.equal(
               serialized.includes(`MEM_CANARY_SPY_SEAT_${p.id}`),
               false,
@@ -317,6 +347,11 @@ describe('Synthetic Isolation & Variant B Prototype Tests', () => {
         const serialized = JSON.stringify(view);
         for (const p of players) {
           if (p.id !== view.seatId) {
+            assert.equal(
+              serialized.includes(`ROLE_CANARY_SPY_SEAT_${p.id}`),
+              false,
+              `mock-ember call for seat ${view.seatId} leaked role canary of seat ${p.id}`
+            );
             assert.equal(
               serialized.includes(`MEM_CANARY_SPY_SEAT_${p.id}`),
               false,

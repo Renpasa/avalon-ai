@@ -80,15 +80,19 @@ export default function VotingPanel({
             <div className="grid grid-cols-3 gap-1.5">
               {round1TableTalk.quickReplies.map((opt) => {
                 const isSelected = round1TableTalk.selectedReply?.stance === opt.stance;
+                const isLocked = Boolean(round1TableTalk.selectedReply);
                 return (
                   <button
                     key={opt.stance}
                     type="button"
                     data-testid={`quick-reply-${opt.stance}`}
+                    disabled={isLocked}
                     onClick={() => onSelectQuickReply?.(opt)}
                     className={`px-2 py-1.5 rounded-lg border text-[10px] font-bold transition-all leading-tight ${
                       isSelected
                         ? 'border-amber-500 bg-amber-500/20 text-amber-200'
+                        : isLocked
+                          ? 'border-zinc-800 bg-zinc-950/40 text-stone-600 cursor-not-allowed'
                         : 'border-zinc-700 bg-zinc-950/60 text-stone-300 hover:border-amber-600/60 hover:text-amber-300'
                     }`}
                   >

@@ -927,6 +927,10 @@ export function applyRound1HumanQuickReply(
   reply: QuickReplyOption,
   adapters: Record<ProviderId, AgentProviderAdapter> = PROVIDER_ADAPTERS
 ): GameState {
+  if (!state.round1TableTalk || state.round1TableTalk.selectedReply) {
+    return state;
+  }
+
   const publicEvent: GameActionEvent = {
     type: 'table_talk_reply',
     round: state.round,

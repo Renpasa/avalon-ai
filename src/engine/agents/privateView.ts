@@ -14,7 +14,6 @@ export interface VisibleSeatInfo {
   seatId: number;
   name: string;
   label: string;
-  roleNote?: string;
 }
 
 export interface PublicSeatSummary {
@@ -130,15 +129,11 @@ export function buildPlayerView(
     if (!target) {
       throw new Error(`Visible target seat ${targetId} not found`);
     }
-    const entry: VisibleSeatInfo = {
+    return {
       seatId: target.id,
       name: target.name,
       label: vis.labels[targetId],
     };
-    if (target.privateRoleNote !== undefined) {
-      entry.roleNote = target.privateRoleNote;
-    }
-    return entry;
   });
 
   const publicPlayers: PublicSeatSummary[] = players.map((p) => ({
