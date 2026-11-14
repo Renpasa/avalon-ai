@@ -14,6 +14,7 @@ interface Props {
 export default function ChatPanel({ messages, players, humanId, onSendMessage, disabled }: Props) {
   const [text, setText] = useState('');
   const bottomRef = useRef<HTMLDivElement>(null);
+  const hasProviderBadges = messages.some((m) => Boolean(m.providerLabel));
 
   // Auto-scroll disabled per user request
   /*
@@ -54,7 +55,11 @@ export default function ChatPanel({ messages, players, humanId, onSendMessage, d
       </div>
 
       {/* Messages Area */}
-      <div className="relative z-10 flex-1 overflow-y-auto p-6 space-y-6 scrollbar-thin scrollbar-thumb-zinc-700">
+      <div
+        className={`relative z-10 flex-1 overflow-y-auto scrollbar-thin scrollbar-thumb-zinc-700 ${
+          hasProviderBadges ? 'p-3 space-y-2' : 'p-6 space-y-6'
+        }`}
+      >
         {messages.length === 0 ? (
           <div className="flex flex-col h-full items-center justify-center text-stone-600 text-center space-y-4 px-10">
             <Info size={32} className="opacity-30" />
@@ -93,10 +98,24 @@ export default function ChatPanel({ messages, players, humanId, onSendMessage, d
                   <span className="text-[9px] font-black text-stone-500 uppercase tracking-widest">
                     {sender?.name || 'Unknown'} {isMe && '— YOU'}
                   </span>
+                  {msg.providerLabel && (
+                    <span
+                      data-testid="provider-badge"
+                      className={`px-1.5 py-0.5 rounded text-[8px] font-mono font-bold uppercase tracking-wider border ${
+                        msg.providerId === 'mock-ember'
+                          ? 'bg-rose-950/70 text-rose-300 border-rose-700/60'
+                          : 'bg-emerald-950/70 text-emerald-300 border-emerald-700/60'
+                      }`}
+                    >
+                      {msg.providerLabel}
+                    </span>
+                  )}
                 </div>
                 
                 <div 
-                  className={`relative max-w-[90%] px-5 py-3 text-sm font-medium leading-relaxed shadow-lg transition-transform duration-300 group-hover:scale-[1.02] border-2
+                  className={`relative max-w-[92%] ${
+                    hasProviderBadges ? 'px-3 py-1.5 text-xs leading-snug' : 'px-5 py-3 text-sm leading-relaxed'
+                  } font-medium shadow-lg transition-transform duration-300 group-hover:scale-[1.02] border-2
                     ${isMe 
                       ? 'bg-zinc-800 text-stone-200 rounded-b-xl rounded-tl-xl border-amber-900/50 border-r-4 border-r-amber-700' 
                       : 'bg-zinc-950 text-stone-300 rounded-b-xl rounded-tr-xl border-zinc-800 border-l-4 border-l-zinc-600'

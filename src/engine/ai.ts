@@ -1,6 +1,7 @@
 import type { Player } from '../types/avalon';
 import { ROLE_SIDE } from '../types/avalon';
 import type { GameActionEvent, GameState } from '../types/game';
+import { nextRandom } from './agents/rng';
 
 // ── 1. Initialization ─────────────────────────────────────
 
@@ -141,7 +142,7 @@ export function aiPlayCard(state: GameState, aiPlayer: Player): 'success' | 'fai
   
   if (comradesOnTeam.length === 1 && state.round < 2) {
     // 60% chance to lay low early game if alone
-    if (Math.random() < 0.6) {
+    if (nextRandom() < 0.6) {
        return 'success';
     }
   }
@@ -154,5 +155,5 @@ export function aiAssassinate(state: GameState, assassin: Player, players: Playe
   // Good players pool (excl self since Assassin is evil anyway)
   const validTargets = players.filter(p => ROLE_SIDE[p.role] === 'good');
   // AI picks a random Good player for now until M4 LLM Logic
-  return validTargets[Math.floor(Math.random() * validTargets.length)].id;
+  return validTargets[Math.floor(nextRandom() * validTargets.length)].id;
 }

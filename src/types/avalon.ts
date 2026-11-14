@@ -49,6 +49,8 @@ export interface Player {
   visibleTo: number[];
   /** Optional label hint for ambiguous visibility (e.g. Percival sees "Merlin?" ) */
   visibleLabels: Record<number, string>;
+  /** Optional private role note (used for per-seat role context / isolation verification) */
+  privateRoleNote?: string;
 }
 
 // ── Good / Evil Ratio per player count ─────────────────

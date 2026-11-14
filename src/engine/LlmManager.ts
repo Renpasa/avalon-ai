@@ -3,6 +3,7 @@ import type { Player, GameConfig } from '../types/avalon';
 import type { GameState } from '../types/game';
 import { buildSinglePrompt, buildBatchPrompt, parseRobustJson, type LLMResponse, type BatchLLMResponse } from './llm';
 import { MISSION_SIZES } from '../types/game';
+import { getUrlSeed, getVariant, nextRandom } from './agents/rng';
 
 type ActionType = 'propose' | 'vote' | 'mission' | 'assassinate';
 
@@ -25,7 +26,11 @@ export class LlmManager {
   private cooldownMs = 3000;
 
   get useMock() {
-    return sessionStorage.getItem('USE_MOCK_LLM') === 'true';
+    if (typeof sessionStorage !== 'undefined') {
+      const stored = sessionStorage.getItem('USE_MOCK_LLM');
+      if (stored !== null) return stored === 'true';
+    }
+    return getUrlSeed() !== null || getVariant() === 'B';
   }
 
   /** enqueue a single player LLM request */
@@ -137,7 +142,7 @@ export class LlmManager {
         thoughts: `[Mock Mode] ${p.name} 的模擬思考。`,
         chat: idx % 2 === 0 ? `[Mock Mode] 我是 ${p.name}，我是好人！` : null, // mix of chat and silence
         action: {
-          vote: Math.random() > 0.5,
+          vote: nextRandom() > 0.5,
           mission: p.side === 'good' ? 'success' : 'fail'
         }
       }))

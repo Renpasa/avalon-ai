@@ -3,8 +3,17 @@ import type { GameState, GamePhase, GameActionEvent } from '../types/game';
 import { requiresTwoFails } from '../types/game';
 import { shouldTriggerLake } from './lake';
 import { initializeTrustMatrix, applyActionToTrustMatrix } from './ai';
-export function createInitialGameState(config: GameConfig, players: Player[]): GameState {
-  const leaderIndex = Math.floor(Math.random() * config.playerCount);
+import { createInitialSeatMemories } from './agents/privateView';
+import { assignSeatAdapters } from './agents/providers';
+import { getUrlSeed, getVariant, nextRandom, type RandomFn } from './agents/rng';
+
+export function createInitialGameState(
+  config: GameConfig,
+  players: Player[],
+  rng?: RandomFn
+): GameState {
+  const leaderIndex = Math.floor(nextRandom(rng) * config.playerCount);
+  const isVariantB = getVariant() === 'B';
   
   return {
     round: 0,
@@ -23,6 +32,12 @@ export function createInitialGameState(config: GameConfig, players: Player[]): G
     gameHistory: [],
     trustMatrix: initializeTrustMatrix(players),
     chatHistory: [],
+    ...(isVariantB
+      ? {
+          seatMemories: createInitialSeatMemories(players),
+          seatAdapters: assignSeatAdapters(config.playerCount, getUrlSeed()),
+        }
+      : {}),
   };
 }
 

@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import type { Player } from '../types/avalon';
+import type { QuickReplyOption, Round1TableTalkState } from '../types/game';
 import { ThumbsUp, ThumbsDown, Vote, CheckCircle2, XCircle } from 'lucide-react';
 
 interface Props {
@@ -8,9 +9,19 @@ interface Props {
   proposedTeam: number[];
   votes: Record<number, boolean>;
   onSubmitVote: (approve: boolean) => void;
+  round1TableTalk?: Round1TableTalkState;
+  onSelectQuickReply?: (reply: QuickReplyOption) => void;
 }
 
-export default function VotingPanel({ players, humanId, proposedTeam, votes, onSubmitVote }: Props) {
+export default function VotingPanel({
+  players,
+  humanId,
+  proposedTeam,
+  votes,
+  onSubmitVote,
+  round1TableTalk,
+  onSelectQuickReply,
+}: Props) {
   const [hasVoted, setHasVoted] = useState(false);
   const totalVotes = Object.keys(votes).length;
   const isComplete = totalVotes === players.length;
@@ -55,6 +66,39 @@ export default function VotingPanel({ players, humanId, proposedTeam, votes, onS
              })}
            </div>
         </div>
+
+        {round1TableTalk && !hasVoted && !isComplete && (
+          <div className="w-full rounded-xl border border-amber-800/40 bg-zinc-900/70 p-2.5 text-left space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-[9px] font-black uppercase tracking-widest text-amber-400">
+                圓桌快速表態 · Quick Reply
+              </span>
+              <span className="text-[8px] font-bold uppercase tracking-wider text-stone-400">
+                {round1TableTalk.selectedReply ? '已表態（AI 已更新推論）' : '選擇表態觀察 AI 反應'}
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {round1TableTalk.quickReplies.map((opt) => {
+                const isSelected = round1TableTalk.selectedReply?.stance === opt.stance;
+                return (
+                  <button
+                    key={opt.stance}
+                    type="button"
+                    data-testid={`quick-reply-${opt.stance}`}
+                    onClick={() => onSelectQuickReply?.(opt)}
+                    className={`px-2 py-1.5 rounded-lg border text-[10px] font-bold transition-all leading-tight ${
+                      isSelected
+                        ? 'border-amber-500 bg-amber-500/20 text-amber-200'
+                        : 'border-zinc-700 bg-zinc-950/60 text-stone-300 hover:border-amber-600/60 hover:text-amber-300'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {!hasVoted && !isComplete ? (
           <div className="grid grid-cols-2 gap-3 w-full pt-2 animate-in fade-in duration-700">

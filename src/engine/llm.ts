@@ -128,6 +128,12 @@ You must strictly output JSON matching this structure exactly (NO markdown wrapp
 }
 
 // ── Batch Prompt Builder ──────────────────────────────────────
+export let batchPromptCallCount = 0;
+
+export function resetBatchPromptCallCount(): void {
+  batchPromptCallCount = 0;
+}
+
 export function buildBatchPrompt(
   targets: Player[],
   state: GameState,
@@ -135,6 +141,7 @@ export function buildBatchPrompt(
   allPlayers: Player[],
   config: GameConfig
 ): string {
+  batchPromptCallCount += 1;
   const historyContext = state.gameHistory.slice(-3).map(h => JSON.stringify(h)).join('\n');
   const chatContext = state.chatHistory.slice(-5).map(c => {
     const sender = c.senderId === 'system' ? 'System' : allPlayers.find(p => p.id === c.senderId)?.name;

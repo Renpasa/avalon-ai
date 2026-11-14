@@ -12,13 +12,47 @@ export type GameActionEvent =
   | { type: 'propose'; round: number; leaderId: number; team: number[] }
   | { type: 'vote'; round: number; proposedTeam: number[]; votes: Record<number, boolean> }
   | { type: 'mission'; round: number; team: number[]; fails: number; successes: number }
-  | { type: 'lake'; round: number; holderId: number; targetId: number };
+  | { type: 'lake'; round: number; holderId: number; targetId: number }
+  | {
+      type: 'table_talk_reply';
+      round: number;
+      seatId: number;
+      stance: 'support' | 'challenge' | 'quiet';
+      targetSeatId?: number;
+      text: string;
+    };
 
 export interface ChatMessage {
   id: string;
   senderId: number | 'system';
   text: string;
   timestamp: number;
+  providerId?: string;
+  providerLabel?: string;
+  stage?: 'proposal' | 'opener' | 'accusation' | 'defense' | 'human-reply' | 'reaction';
+}
+
+export interface SeatMemory {
+  statements: string[];
+  suspicions: Record<number, number>;
+  notes: string[];
+}
+
+export interface QuickReplyOption {
+  stance: 'support' | 'challenge' | 'quiet';
+  label: string;
+  text: string;
+  targetSeatId?: number;
+}
+
+export interface Round1TableTalkState {
+  exchangeDone: boolean;
+  accuserSeatId: number;
+  accusedSeatId: number;
+  accusationReason: string;
+  quickReplies: QuickReplyOption[];
+  selectedReply?: QuickReplyOption;
+  preparedVotes?: Record<number, boolean>;
 }
 
 export interface GameState {
@@ -55,6 +89,11 @@ export interface GameState {
 
   // Milestone 4: Chat Integration
   chatHistory: ChatMessage[];
+
+  // Variant B: Per-seat isolated memories, provider assignments, and Round 1 table talk
+  seatMemories?: Record<number, SeatMemory>;
+  seatAdapters?: Record<number, 'mock-cedar' | 'mock-ember'>;
+  round1TableTalk?: Round1TableTalkState;
 }
 
 // ── Mission Sizes Table ──────────────────────────────

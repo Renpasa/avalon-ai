@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Eye, EyeOff, Key, Check } from 'lucide-react';
+import { getUrlSeed, getVariant } from '../engine/agents/rng';
 
 const STORAGE_KEY = 'avalon_gemini_api_key';
 
@@ -7,7 +8,11 @@ export default function ApiKeyInput() {
   const [key, setKey] = useState('');
   const [masked, setMasked] = useState(true);
   const [saved, setSaved] = useState(false);
-  const [useMock, setUseMock] = useState(() => sessionStorage.getItem('USE_MOCK_LLM') === 'true');
+  const [useMock, setUseMock] = useState(() => {
+    const stored = sessionStorage.getItem('USE_MOCK_LLM');
+    if (stored !== null) return stored === 'true';
+    return getUrlSeed() !== null || getVariant() === 'B';
+  });
 
   useEffect(() => {
     const stored = sessionStorage.getItem(STORAGE_KEY);

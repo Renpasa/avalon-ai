@@ -7,6 +7,13 @@ import { createInitialGameState, proposeTeam, submitVotes, executeMission, resol
 import { inspectPlayer } from '../engine/lake';
 import { aiProposeTeam, aiVote, aiPlayCard, aiAssassinate } from '../engine/ai';
 import { llmManager } from '../engine/LlmManager';
+import {
+  applyRound1HumanQuickReply,
+  invokeSeatAdapter,
+  runRound1TableTalkExchange,
+  runVariantBProposal,
+} from '../engine/agents/providers';
+import { getVariant } from '../engine/agents/rng';
 
 import MissionTracker from './MissionTracker';
 import VoteTracker from './VoteTracker';
@@ -37,6 +44,7 @@ export default function GameBoard({ players, config, onRestart }: Props) {
   const [lakeResult, setLakeResult] = useState<Side | undefined>(undefined);
   const [gameLog, setGameLog] = useState<string[]>([]);
   const [isLLMThinking, setIsLLMThinking] = useState<string>('');
+  const isVariantB = getVariant() === 'B';
 
   const log = (msg: string) => setGameLog(prev => [...prev, `[R${state.round + 1}] ${msg}`]);
   const pushChat = (senderId: number | 'system', text: string) => {
@@ -64,6 +72,27 @@ export default function GameBoard({ players, config, onRestart }: Props) {
         if (state.phase === 'proposing') {
           const leader = players[state.leaderIndex];
           if (leader.isAI) {
+            if (isVariantB) {
+              const { team, chatMessage, seatMemories } = runVariantBProposal(state, players, config);
+              log(`${leader.name} 提議了隊伍: ${team.map(id => players.find(p => p.id === id)?.name).join(', ')}`);
+              dispatch(s => {
+                let next = proposeTeam(
+                  {
+                    ...s,
+                    seatMemories,
+                    chatHistory: chatMessage ? [...s.chatHistory, chatMessage] : s.chatHistory,
+                  },
+                  team,
+                  players
+                );
+                if (s.round === 0 && s.rejectCount === 0) {
+                  next = runRound1TableTalkExchange(next, players, config);
+                }
+                return next;
+              });
+              return;
+            }
+
             setIsLLMThinking(`${leader.name} 正在思考出隊名單...`);
             let team: number[];
             
@@ -91,6 +120,34 @@ export default function GameBoard({ players, config, onRestart }: Props) {
           const needAIVotes = players.filter(p => p.isAI && state.votes[p.id] === undefined);
           
           if (humanHasVoted && needAIVotes.length > 0) {
+            if (isVariantB) {
+              const updatedVotes = { ...state.votes };
+              const prepared = state.round === 0 && state.rejectCount === 0
+                ? state.round1TableTalk?.preparedVotes
+                : undefined;
+              for (const p of needAIVotes) {
+                if (prepared && prepared[p.id] !== undefined) {
+                  updatedVotes[p.id] = prepared[p.id];
+                } else {
+                  const resp = invokeSeatAdapter(
+                    state,
+                    players,
+                    p.id,
+                    state.round === 0 && state.rejectCount === 0
+                      ? { type: 'r1_vote', humanReply: state.round1TableTalk?.selectedReply }
+                      : { type: 'vote' }
+                  );
+                  updatedVotes[p.id] = resp.action.vote ?? aiVote(state, p, state.proposedTeam);
+                }
+              }
+              const approveNames = players.filter(p => updatedVotes[p.id]).map(p => p.name).join(', ') || '無';
+              const rejectNames = players.filter(p => !updatedVotes[p.id]).map(p => p.name).join(', ') || '無';
+              log(`【投票結果】贊成: ${approveNames} | 反對: ${rejectNames}`);
+              setIsLLMThinking('');
+              dispatch(s => submitVotes(s, updatedVotes, config, players));
+              return;
+            }
+
             setIsLLMThinking('其他玩家正在思考與投票...');
             try {
               const batchResp = await llmManager.enqueueBatch(needAIVotes, state, 'vote', players, config);
@@ -144,6 +201,18 @@ export default function GameBoard({ players, config, onRestart }: Props) {
             
             if (state.missionCards.length < expectedCards && aiInTeam.length > 0) {
               const aiTargets = aiInTeam.map(id => players.find(x => x.id === id)!);
+              if (isVariantB) {
+                const newCards: ('success' | 'fail')[] = [...state.missionCards];
+                for (const targetAi of aiTargets) {
+                  const resp = invokeSeatAdapter(state, players, targetAi.id, { type: 'mission' });
+                  newCards.push(
+                    resp.action.mission === 'fail' && targetAi.side === 'evil' ? 'fail' : 'success'
+                  );
+                }
+                setIsLLMThinking('');
+                dispatch({ missionCards: newCards });
+                return;
+              }
               setIsLLMThinking('出任務成員正在抉擇卡牌...');
               
               try {
@@ -172,6 +241,14 @@ export default function GameBoard({ players, config, onRestart }: Props) {
         if (state.phase === 'assassination') {
           const assassin = players.find(p => p.role === 'assassin');
           if (assassin && assassin.isAI && !isLLMThinking.includes(assassin.name)) {
+             if (isVariantB) {
+               const resp = invokeSeatAdapter(state, players, assassin.id, { type: 'assassinate' });
+               const targetId = resp.action.assassinate ?? aiAssassinate(state, assassin, players);
+               const targetName = players.find(p => p.id === targetId)?.name;
+               log(`${assassin.name} (刺客) 選擇刺殺了 ${targetName}！`);
+               dispatch(s => resolveAssassination(s, targetId, players));
+               return;
+             }
              setIsLLMThinking(`${assassin.name} 正在思考刺殺目標...`);
              try {
                 const resp = await llmManager.enqueueSingle(assassin, state, 'assassinate', players, config);
@@ -195,13 +272,19 @@ export default function GameBoard({ players, config, onRestart }: Props) {
       }
     };
 
-    let timerId = window.setTimeout(runLLM, 2000);
+    let timerId = window.setTimeout(runLLM, isVariantB ? 250 : 2000);
     return () => { isCancelled = true; clearTimeout(timerId); };
-  }, [state, players, config]);
+  }, [state, players, config, isVariantB]);
 
   const handleProposeTeam = (team: number[]) => {
     log(`你提議了隊伍: ${team.map(id => players.find(p => p.id===id)?.name).join(', ')}`);
-    dispatch(proposeTeam(state, team, players));
+    dispatch(s => {
+      let next = proposeTeam(s, team, players);
+      if (isVariantB && s.round === 0 && s.rejectCount === 0) {
+        next = runRound1TableTalkExchange(next, players, config);
+      }
+      return next;
+    });
   };
 
   const handleTogglePlayer = (id: number) => {
@@ -339,7 +422,21 @@ export default function GameBoard({ players, config, onRestart }: Props) {
               <ProposalPanel leader={players[state.leaderIndex]} isHumanLeader={state.leaderIndex === config.humanPlayerIndex} requiredSize={MISSION_SIZES[config.playerCount]?.[state.round] || 0} currentTeam={state.proposedTeam} onSubmit={handleProposeTeam} />
             )}
             {state.phase === 'voting' && (
-              <VotingPanel players={players} humanId={config.humanPlayerIndex} proposedTeam={state.proposedTeam} votes={state.votes} onSubmitVote={handleVote} />
+              <VotingPanel
+                players={players}
+                humanId={config.humanPlayerIndex}
+                proposedTeam={state.proposedTeam}
+                votes={state.votes}
+                onSubmitVote={handleVote}
+                round1TableTalk={
+                  isVariantB && state.round === 0 && state.rejectCount === 0
+                    ? state.round1TableTalk
+                    : undefined
+                }
+                onSelectQuickReply={(reply) =>
+                  dispatch((s) => applyRound1HumanQuickReply(s, players, config, reply))
+                }
+              />
             )}
             {state.phase === 'mission' && state.proposedTeam.includes(config.humanPlayerIndex) && (
               <MissionPanel player={players[config.humanPlayerIndex]} onPlayCard={handlePlayCard} missionCardsPlayed={state.missionCards.length} totalRequired={state.proposedTeam.length} />
