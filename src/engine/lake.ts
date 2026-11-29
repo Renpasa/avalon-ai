@@ -13,11 +13,15 @@ export function shouldTriggerLake(finishedRoundIndex: number, hasLake: boolean):
   return finishedRoundIndex === 2 || finishedRoundIndex === 3 || finishedRoundIndex === 4;
 }
 
-export function inspectPlayer(state: GameState, targetId: number, players: Player[]): { allegiance: Side, newState: GameState } {
+export function inspectPlayer(state: GameState, targetId: number, players: Player[], actorId?: number): { allegiance: Side, newState: GameState } {
   if (state.phase !== 'lake') {
     throw new Error('Not in lake phase');
   }
-  
+
+  if (state.lakeHolder !== actorId) {
+    throw new Error('Not the lake holder');
+  }
+
   if (state.lakeHistory.includes(targetId) || targetId === state.lakeHolder) {
     throw new Error('Invalid lake target'); // already inspected or self
   }
