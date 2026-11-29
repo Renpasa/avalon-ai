@@ -77,7 +77,8 @@ export default function GameBoard({ players, config, onRestart }: Props) {
             const target = validTargets[0];
             if (target) {
               const { newState } = inspectPlayer(state, target.id, players, state.lakeHolder as number);
-              // Transfer lake and return to proposing; private allegiance stays hidden.
+              // Public holder/target/transfer only; the private allegiance stays hidden.
+              log(`${holder.name} 使用湖中女神查驗了 ${target.name}，並將女神交給對方。`);
               dispatch(newState);
             }
             setIsLLMThinking('');
@@ -249,6 +250,8 @@ export default function GameBoard({ players, config, onRestart }: Props) {
     // Non-holder (or disabled) cannot inspect or reveal a result.
     if (state.lakeHolder !== config.humanPlayerIndex) return;
     const { allegiance, newState } = inspectPlayer(state, targetId, players, state.lakeHolder as number);
+    const targetName = players.find(p => p.id === targetId)?.name;
+    if (targetName) log(`你使用湖中女神查驗了 ${targetName}，並將女神交給對方。`);
     setLakeResult(allegiance);
     dispatch({ lakeHistory: newState.lakeHistory, lakeHolder: newState.lakeHolder, gameHistory: newState.gameHistory });
   };
