@@ -28,9 +28,20 @@ export function inspectPlayer(state: GameState, targetId: number, players: Playe
   
   const target = players.find(p => p.id === targetId);
   if (!target) throw new Error('Player not found');
+
+  const holder = players.find(p => p.id === actorId);
+  if (!holder) throw new Error('Player not found');
   
   // Rule: Lancelot variants might have specific lake rules, but standard Avalon gives Good/Evil
   const allegiance: Side = ROLE_SIDE[target.role];
+
+  // The holder privately learns the target's side; only their own trust row is updated.
+  const holderSide = ROLE_SIDE[holder.role];
+  const trustMatrix = state.trustMatrix.map((row, viewerId) =>
+    viewerId === actorId
+      ? row.map((score, id) => (id === targetId ? (allegiance === holderSide ? 1 : 0) : score))
+      : [...row]
+  );
   
   const action: GameActionEvent = { type: 'lake', round: state.round, holderId: state.lakeHolder!, targetId };
 
@@ -41,6 +52,7 @@ export function inspectPlayer(state: GameState, targetId: number, players: Playe
     lakeHolder: targetId,
     phase: 'proposing',
     gameHistory: [...state.gameHistory, action],
+    trustMatrix,
   };
   
   return { allegiance, newState };
