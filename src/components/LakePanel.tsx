@@ -17,8 +17,9 @@ export default function LakePanel({ human, players, lakeHistory, lakeHolder, onS
   const holderId = lakeHolder === undefined || lakeHolder === null ? human.id : lakeHolder;
   const isHolder = holderId === human.id;
 
-  // Non-holder sees a waiting state, not the inspection panel.
-  if (!isHolder) {
+  // Non-holder sees a waiting state, not the inspection panel. A pending private
+  // result still belongs to the human who just inspected, even after the handoff.
+  if (!isHolder && !resultAllegiance) {
     return (
       <div className="rounded-2xl border border-cyan-500/30 bg-cyan-950/40 p-6 backdrop-blur space-y-6 text-center">
         <p className="text-[10px] text-amber-900 font-black uppercase tracking-[0.4em]">等待湖中女神持有者查驗...</p>

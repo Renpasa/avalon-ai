@@ -61,6 +61,12 @@ export default function GameBoard({ players, config, onRestart }: Props) {
 
     const runLLM = async () => {
       try {
+        if (state.phase === 'lake' && lakeResult !== undefined) {
+          // The human must acknowledge the private result before any AI holder acts.
+          setIsLLMThinking('');
+          return;
+        }
+
         if (state.phase === 'lake') {
           const holder = players.find(p => p.id === state.lakeHolder);
           if (holder && holder.isAI) {
@@ -216,7 +222,7 @@ export default function GameBoard({ players, config, onRestart }: Props) {
 
     let timerId = window.setTimeout(runLLM, 2000);
     return () => { isCancelled = true; clearTimeout(timerId); };
-  }, [state, players, config]);
+  }, [state, players, config, lakeResult]);
 
   const handleProposeTeam = (team: number[]) => {
     log(`你提議了隊伍: ${team.map(id => players.find(p => p.id===id)?.name).join(', ')}`);
@@ -373,10 +379,10 @@ export default function GameBoard({ players, config, onRestart }: Props) {
                  <p className="text-[10px] text-amber-900 font-black uppercase tracking-[0.4em]">The Quest Proceeds...</p>
               </div>
             )}
-            {state.phase === 'lake' && state.lakeHolder === config.humanPlayerIndex && (
+            {state.phase === 'lake' && (state.lakeHolder === config.humanPlayerIndex || lakeResult !== undefined) && (
                <LakePanel human={players[config.humanPlayerIndex]} players={players} lakeHistory={state.lakeHistory} lakeHolder={state.lakeHolder} onSubmit={handleLakeInspect} resultAllegiance={lakeResult} />
             )}
-            {state.phase === 'lake' && state.lakeHolder !== config.humanPlayerIndex && (
+            {state.phase === 'lake' && state.lakeHolder !== config.humanPlayerIndex && lakeResult === undefined && (
                <div className="text-center space-y-3 animate-flicker">
                   <p className="text-[10px] text-amber-900 font-black uppercase tracking-[0.4em]">等待湖中女神持有者查驗...</p>
                </div>
