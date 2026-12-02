@@ -137,7 +137,7 @@ export function executeMission(state: GameState, cards: ('success' | 'fail')[], 
   if (winner === 'evil') {
     return { ...nextState, winner, phase: 'finished' };
   }
-  
+
   return resolveRound(nextState, config, players);
 }
 
