@@ -61,6 +61,32 @@ export default function GameBoard({ players, config, onRestart }: Props) {
 
     const runLLM = async () => {
       try {
+        if (state.phase === 'lake' && lakeResult !== undefined) {
+          // The human must acknowledge the private result before any AI holder acts.
+          setIsLLMThinking('');
+          return;
+        }
+
+        if (state.phase === 'lake') {
+          const holder = players.find(p => p.id === state.lakeHolder);
+          if (holder && holder.isAI) {
+            setIsLLMThinking(`${holder.name} 正在使用湖中女神...`);
+            const validTargets = players
+              .filter(p => p.id !== state.lakeHolder && !state.lakeHistory.includes(p.id))
+              .sort((a, b) => a.id - b.id);
+            const target = validTargets[0];
+            if (target) {
+              const { newState } = inspectPlayer(state, target.id, players, state.lakeHolder as number);
+              // Public holder/target/transfer only; the private allegiance stays hidden.
+              log(`${holder.name} 使用湖中女神查驗了 ${target.name}，並將女神交給對方。`);
+              dispatch(newState);
+            }
+            setIsLLMThinking('');
+            return;
+          }
+          setIsLLMThinking('');
+        }
+
         if (state.phase === 'proposing') {
           const leader = players[state.leaderIndex];
           if (leader.isAI) {
@@ -197,7 +223,7 @@ export default function GameBoard({ players, config, onRestart }: Props) {
 
     let timerId = window.setTimeout(runLLM, 2000);
     return () => { isCancelled = true; clearTimeout(timerId); };
-  }, [state, players, config]);
+  }, [state, players, config, lakeResult]);
 
   const handleProposeTeam = (team: number[]) => {
     log(`你提議了隊伍: ${team.map(id => players.find(p => p.id===id)?.name).join(', ')}`);
@@ -219,11 +245,15 @@ export default function GameBoard({ players, config, onRestart }: Props) {
   const handleLakeInspect = (targetId: number) => {
     if (targetId === -1) {
       completeLakeInspect();
-    } else {
-      const { allegiance, newState } = inspectPlayer(state, targetId, players);
-      setLakeResult(allegiance);
-      dispatch({ lakeHistory: newState.lakeHistory, lakeHolder: newState.lakeHolder });
+      return;
     }
+    // Non-holder (or disabled) cannot inspect or reveal a result.
+    if (state.lakeHolder !== config.humanPlayerIndex) return;
+    const { allegiance, newState } = inspectPlayer(state, targetId, players, state.lakeHolder as number);
+    const targetName = players.find(p => p.id === targetId)?.name;
+    if (targetName) log(`你使用湖中女神查驗了 ${targetName}，並將女神交給對方。`);
+    setLakeResult(allegiance);
+    dispatch({ lakeHistory: newState.lakeHistory, lakeHolder: newState.lakeHolder, gameHistory: newState.gameHistory });
   };
 
   if (state.phase === 'finished') {
@@ -352,8 +382,13 @@ export default function GameBoard({ players, config, onRestart }: Props) {
                  <p className="text-[10px] text-amber-900 font-black uppercase tracking-[0.4em]">The Quest Proceeds...</p>
               </div>
             )}
-            {state.phase === 'lake' && (
-               <LakePanel human={players[config.humanPlayerIndex]} players={players} lakeHistory={state.lakeHistory} onSubmit={handleLakeInspect} resultAllegiance={lakeResult} />
+            {state.phase === 'lake' && (state.lakeHolder === config.humanPlayerIndex || lakeResult !== undefined) && (
+               <LakePanel human={players[config.humanPlayerIndex]} players={players} lakeHistory={state.lakeHistory} lakeHolder={state.lakeHolder} onSubmit={handleLakeInspect} resultAllegiance={lakeResult} />
+            )}
+            {state.phase === 'lake' && state.lakeHolder !== config.humanPlayerIndex && lakeResult === undefined && (
+               <div className="text-center space-y-3 animate-flicker">
+                  <p className="text-[10px] text-amber-900 font-black uppercase tracking-[0.4em]">等待湖中女神持有者查驗...</p>
+               </div>
             )}
             {state.phase === 'assassination' && (
                <AssassinationPanel assassin={players.find(p => p.role === 'assassin')!} isHuman={players.find(p => p.role === 'assassin')?.id === config.humanPlayerIndex} players={players} onSubmit={(tid) => dispatch(s => resolveAssassination(s, tid, players))} />

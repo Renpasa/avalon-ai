@@ -1,5 +1,5 @@
 import type { GameConfig, Player, Side } from '../types/avalon';
-import type { GameState, GamePhase, GameActionEvent } from '../types/game';
+import type { GameState, GameActionEvent } from '../types/game';
 import { requiresTwoFails } from '../types/game';
 import { shouldTriggerLake } from './lake';
 import { initializeTrustMatrix, applyActionToTrustMatrix } from './ai';
@@ -132,7 +132,9 @@ export function executeMission(state: GameState, cards: ('success' | 'fail')[], 
   };
   
   const winner = checkWinCondition(nextState);
-  if (winner) {
+  // Evil's third mission fail is terminal. A third Good success is not:
+  // resolveRound() opens the Assassin's final attempt when one is alive.
+  if (winner === 'evil') {
     return { ...nextState, winner, phase: 'finished' };
   }
   

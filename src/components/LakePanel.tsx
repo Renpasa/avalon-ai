@@ -6,15 +6,29 @@ interface Props {
   human: Player;
   players: Player[];
   lakeHistory: number[];
+  lakeHolder?: number | null;
   onSubmit: (targetId: number) => void;
   resultAllegiance?: Side; // if set, we show the result
 }
 
-export default function LakePanel({ human, players, lakeHistory, onSubmit, resultAllegiance }: Props) {
+export default function LakePanel({ human, players, lakeHistory, lakeHolder, onSubmit, resultAllegiance }: Props) {
   const [selected, setSelected] = useState<number | null>(null);
-  
-  // Exclude self and previously inspected
-  const validTargets = players.filter(p => p.id !== human.id && !lakeHistory.includes(p.id));
+
+  const holderId = lakeHolder === undefined || lakeHolder === null ? human.id : lakeHolder;
+  const isHolder = holderId === human.id;
+
+  // Non-holder sees a waiting state, not the inspection panel. A pending private
+  // result still belongs to the human who just inspected, even after the handoff.
+  if (!isHolder && !resultAllegiance) {
+    return (
+      <div className="rounded-2xl border border-cyan-500/30 bg-cyan-950/40 p-6 backdrop-blur space-y-6 text-center">
+        <p className="text-[10px] text-amber-900 font-black uppercase tracking-[0.4em]">等待湖中女神持有者查驗...</p>
+      </div>
+    );
+  }
+
+  // Exclude holder and previously inspected
+  const validTargets = players.filter(p => p.id !== holderId && !lakeHistory.includes(p.id));
 
   return (
     <div className="rounded-2xl border border-cyan-500/30 bg-cyan-950/40 p-6 backdrop-blur space-y-6">
