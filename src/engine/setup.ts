@@ -11,6 +11,7 @@ import {
   SPECIAL_GOOD_ROLES,
   TEAM_COMPOSITION,
 } from '../types/avalon';
+import { personaForSeat } from './persona';
 
 // ── Helpers ────────────────────────────────────────────
 
@@ -118,6 +119,7 @@ export function assignRoles(config: GameConfig): Player[] {
     role,
     side: ROLE_SIDE[role],
     isAI: idx !== humanPlayerIndex,
+    persona: personaForSeat(idx),
     visibleTo: [],
     visibleLabels: {},
   }));

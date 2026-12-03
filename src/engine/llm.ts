@@ -1,7 +1,8 @@
-import type { Player, GameConfig } from '../types/avalon';
-import type { GameState } from '../types/game';
-import { ROLE_LABELS, ROLE_SIDE } from '../types/avalon';
+import type { Player } from '../types/avalon';
+import { ROLE_LABELS } from '../types/avalon';
+import type { GameState, LlmAction, SeatContext } from '../types/game';
 import { MISSION_SIZES } from '../types/game';
+import { createPublicSnapshot, createSeatContext } from './context';
 
 export interface LLMResponse {
   thoughts: string;
@@ -14,191 +15,180 @@ export interface LLMResponse {
   };
 }
 
-export interface BatchLLMResponse {
-  responses: Array<{
-    playerId: number;
-    thoughts: string;
-    chat: string | null;
-    action: {
-      vote?: boolean;
-      propose?: number[];
-      mission?: 'success' | 'fail';
-      assassinate?: number;
-    };
-  }>;
+/** The exact object handed to a provider transport for one seat. */
+export interface LlmRequestPayload {
+  seatId: number;
+  action: LlmAction;
+  model: string;
+  prompt: string;
+  route: 'live';
 }
 
 // Robust JSON parser to strip markdown wrappers like ```json
 export function parseRobustJson<T>(text: string): T {
-  const cleaned = text.replace(/```json/gi, '').replace(/```/gi, '').trim();
+  const cleaned = text.replace(/```json/gi, '').replace(/```/g, '').trim();
   return JSON.parse(cleaned) as T;
 }
 
-// ── Single Prompt Builder ──────────────────────────────────────
+const SIDE_LABEL = {
+  good: '正義 (Good)',
+  evil: '邪惡 (Evil)',
+} as const;
+
+const PHASE_LABEL: Record<string, string> = {
+  proposing: '提名隊伍',
+  voting: '投票',
+  mission: '任務',
+  lake: '湖中女神',
+  assassination: '刺殺',
+  finished: '結束',
+};
+
+function actionRequirement(context: SeatContext, action: LlmAction): string {
+  const snapshot = context.public;
+  const playerCount = snapshot.players.length;
+
+  if (action === 'propose') {
+    const required = MISSION_SIZES[playerCount]?.[snapshot.round] ?? 2;
+    return `你的回合，必須提名 ${required} 名隊員。以 \`action.propose\` 回傳玩家 ID 陣列。合法 ID：${snapshot.players
+      .map((p) => `${p.name}=${p.id}`)
+      .join(', ')}。`;
+  }
+
+  if (action === 'vote') {
+    const teamNames = snapshot.proposedTeam
+      .map((id) => snapshot.players.find((p) => p.id === id)?.name ?? `玩家 ${id}`)
+      .join(', ');
+    return `目前提案隊伍：[${teamNames}]。你必須投票。以 \`action.vote\` 回傳 true（贊成）或 false（反對）。連續 5 次否決則邪惡獲勝；目前否決次數 ${snapshot.rejectCount}。`;
+  }
+
+  if (action === 'mission') {
+    const forbidden = context.side === 'good' ? '你是正義陣營，只能打出 "success"。' : '你是邪惡陣營，可打 "success" 或 "fail"。';
+    return `你在任務隊伍中，必須秘密打出一張任務卡。以 \`action.mission\` 回傳 "success" 或 "fail"。${forbidden}`;
+  }
+
+  const targets = snapshot.players
+    .filter((p) => p.id !== context.seatId)
+    .map((p) => `${p.name}=${p.id}`)
+    .join(', ');
+  return `正義即將完成第三次任務。你是刺客，必須指認梅林。以 \`action.assassinate\` 回傳一名玩家的 ID。合法目標：${targets}。`;
+}
+
+/**
+ * Seat-scoped prompt. The provider sees exactly one seat's role, legal night
+ * vision, private facts, trust beliefs, compact memory, persona and the frozen
+ * public snapshot. No other seat's hidden data is present.
+ */
+export function buildSeatPrompt(context: SeatContext, action: LlmAction): string {
+  const snapshot = context.public;
+
+  const vision = context.visible.length
+    ? context.visible.map((seen) => `- ${seen.name}: ${seen.label}`).join('\n')
+    : '你在夜晚沒有看到任何人，只能靠推理。';
+
+  const privateFacts = context.privateFacts.length
+    ? context.privateFacts
+        .map(
+          (fact) =>
+            `- 湖中女神查驗：${snapshot.players.find((p) => p.id === fact.targetId)?.name ?? fact.targetId} 是${
+              fact.allegiance === 'good' ? '正義' : '邪惡'
+            }（第 ${fact.round + 1} 回合）`
+        )
+        .join('\n')
+    : '（無額外私下確認的事實）';
+
+  const trust = context.trust
+    .map((entry) => `${entry.name}: ${entry.score.toFixed(2)} (0=敵視, 0.5=中立, 1=信任)`)
+    .join('\n');
+
+  const memory = context.memory.length ? context.memory.map((line) => `- ${line}`).join('\n') : '（尚無）';
+
+  const history = snapshot.history
+    .slice(-5)
+    .map((event) => `- ${JSON.stringify(event)}`)
+    .join('\n');
+
+  const chat = snapshot.chat.length
+    ? snapshot.chat
+        .map((message) => {
+          const sender =
+            message.senderId === 'system'
+              ? 'System'
+              : snapshot.players.find((p) => p.id === message.senderId)?.name ?? `玩家 ${message.senderId}`;
+          return `[${sender}]: ${message.text}`;
+        })
+        .join('\n')
+    : '（尚無對話）';
+
+  return `
+You are playing the social deduction game Avalon as ONE seat.
+You only receive your own hidden information plus the public table. You do not know any other seat's role, side, private facts or memory, and you must not assume them.
+
+SEAT: ${context.seatId} (${context.name})
+YOUR ROLE: ${ROLE_LABELS[context.role]}
+YOUR FACTION: ${SIDE_LABEL[context.side]}
+YOUR PERSONA: ${context.persona.name} — ${context.persona.speech}. Persona only changes voice and preference, never what you are allowed to know.
+
+LEGAL NIGHT VISION:
+${vision}
+
+YOUR PRIVATE FACTS:
+${privateFacts}
+
+YOUR TRUST BELIEFS:
+${trust}
+
+YOUR COMPACT MEMORY:
+${memory}
+
+PUBLIC TABLE (frozen snapshot):
+Phase: ${snapshot.phase} (${PHASE_LABEL[snapshot.phase] ?? snapshot.phase})
+Round: ${snapshot.round + 1}
+Good Wins: ${snapshot.goodWins}, Evil Wins: ${snapshot.evilWins}
+Consecutive Rejects: ${snapshot.rejectCount}/5
+Current Team: [${snapshot.proposedTeam
+    .map((id) => snapshot.players.find((p) => p.id === id)?.name ?? id)
+    .join(', ')}]
+Mission Results: ${snapshot.missionResults.join(', ')}
+Lake Holder: ${snapshot.lakeHolder ?? 'disabled'}; Inspected: [${snapshot.lakeHistory.join(', ')}]
+
+PUBLIC LOG:
+${history || '（尚無）'}
+
+RECENT CHAT:
+${chat}
+
+CHAT RULES:
+1. Speak in Traditional Chinese (繁體中文), 1-2 sentences, like a player at a table.
+2. Stay inside the persona voice. Never claim knowledge you were not given.
+3. Evil seats may bluff; Good seats reason from their legal view only.
+4. Return null for chat if staying silent is better.
+
+ACTION REQUIRED:
+${actionRequirement(context, action)}
+
+OUTPUT FORMAT:
+Return strictly JSON with no markdown:
+{
+  "thoughts": "your private reasoning",
+  "chat": "public line or null",
+  "action": { "vote": boolean | "propose": [number] | "mission": "success" | "fail" | "assassinate": number }
+}
+`;
+}
+
+/**
+ * Backwards-compatible single-seat builder used by existing engine tests. It
+ * now routes through the authorized seat context, so it cannot leak other
+ * seats' hidden data either.
+ */
 export function buildSinglePrompt(
   player: Player,
   state: GameState,
-  actionRequired: 'propose' | 'vote' | 'mission' | 'assassinate',
-  allPlayers: Player[],
-  config: GameConfig
+  actionRequired: LlmAction,
+  allPlayers: Player[]
 ): string {
-  const roleName = ROLE_LABELS[player.role];
-  const side = ROLE_SIDE[player.role] === 'good' ? '正義 (Good)' : '邪惡 (Evil)';
-  
-  const knownPlayers = Object.entries(player.visibleLabels)
-    .filter(([_, label]) => label !== '未知 (Unknown)')
-    .map(([id, label]) => {
-      const p = allPlayers.find(x => x.id === Number(id));
-      return `- ${p?.name}: ${label}`;
-    }).join('\n');
-
-  const trustScores = state.trustMatrix[player.id];
-  const trustContext = allPlayers.map(p => {
-    if (p.id === player.id) return null;
-    return `${p.name}: ${trustScores[p.id].toFixed(2)} (0=鐵狼, 0.5=中立, 1=鐵好人/同伴)`;
-  }).filter(Boolean).join('\n');
-
-  const historyContext = state.gameHistory.slice(-3).map(h => JSON.stringify(h)).join('\n');
-  const chatContext = state.chatHistory.slice(-5).map(c => {
-    const sender = c.senderId === 'system' ? 'System' : allPlayers.find(p => p.id === c.senderId)?.name;
-    return `[${sender}]: ${c.text}`;
-  }).join('\n');
-
-  let actionRequirement = '';
-  const requiredSize = actionRequired === 'propose' ? MISSION_SIZES[config.playerCount][state.round] : 0;
-
-  if (actionRequired === 'propose') {
-    actionRequirement = `Your turn to PROPOSE a team of ${requiredSize} players. Return an array of player IDs in \`action.propose\`. Valid IDs: ${allPlayers.map(p=>`${p.name}=${p.id}`).join(', ')}.`;
-  } else if (actionRequired === 'vote') {
-    const teamNames = state.proposedTeam.map(id => allPlayers.find(p => p.id === id)?.name).join(', ');
-    actionRequirement = `A team has been proposed: [${teamNames}]. You must VOTE. Return true (Approve) or false (Reject) in \`action.vote\`. Remember, 5 rejects = Evil wins. Current reject count: ${state.rejectCount}.`;
-  } else if (actionRequired === 'mission') {
-    actionRequirement = `You are on the mission! You must play a card. Return "success" or "fail" in \`action.mission\`. IF YOU ARE GOOD, YOU CAN ONLY PLAY "success".`;
-  } else if (actionRequired === 'assassinate') {
-    actionRequirement = `Good is about to win. You are the Assassin. You must assassinate a player you believe is Merlin. Return their player ID in \`action.assassinate\`. Valid targets: ${allPlayers.filter(p=>p.id!==player.id).map(p=>`${p.name}=${p.id}`).join(', ')}`;
-  }
-
-  return `
-You are playing the social deduction game Avalon.
-Your name is ${player.name}.
-Your Role: ${roleName}
-Your Faction: ${side}
-
-VISION (What you know for sure from the night phase):
-${knownPlayers || 'You know nothing. You must deduce who is good/evil.'}
-
-YOUR CURRENT TRUST MATRIX (Heuristic evaluation of others):
-${trustContext}
-
-GAME STATE:
-Round: ${state.round + 1} (0-indexed ${state.round})
-Good Wins: ${state.goodWins}, Evil Wins: ${state.evilWins}
-Consecutive Rejects: ${state.rejectCount}/5
-
-RECENT GAME HISTORY EVENTS:
-${historyContext}
-
-RECENT CHAT LOG:
-${chatContext || '(No chats yet)'}
-
-RULES FOR YOUR CHAT:
-1. Speak in Traditional Chinese (繁體中文).
-2. Keep it concise, 1-2 sentences maximum. Act like a player at a table.
-3. If you are Evil, you MUST bluff. Pretend to be Good. Defend yourself if accused.
-4. If you are Good, try to find other Good players. If you are Merlin, guide subtly without exposing yourself.
-5. If it makes sense to stay silent, return \`null\` for chat.
-
-ACTION REQUIRED:
-${actionRequirement}
-
-OUTPUT FORMAT:
-You must strictly output JSON matching this structure exactly (NO markdown wrapping):
-{
-  "thoughts": "String of your internal hidden deduction logic",
-  "chat": "String of what you say to the table right now (or null if silent)",
-  "action": {
-    // Only include the one field corresponding to the ACTION REQUIRED
-    "vote": boolean, // if voting
-    "propose": [number], // if proposing
-    "mission": "success" | "fail", // if mission
-    "assassinate": number // if assassinate
-  }
-}
-`;
-}
-
-// ── Batch Prompt Builder ──────────────────────────────────────
-export function buildBatchPrompt(
-  targets: Player[],
-  state: GameState,
-  actionRequired: 'propose' | 'vote' | 'mission' | 'assassinate',
-  allPlayers: Player[],
-  _config: GameConfig
-): string {
-  const historyContext = state.gameHistory.slice(-3).map(h => JSON.stringify(h)).join('\n');
-  const chatContext = state.chatHistory.slice(-5).map(c => {
-    const sender = c.senderId === 'system' ? 'System' : allPlayers.find(p => p.id === c.senderId)?.name;
-    return `[${sender}]: ${c.text}`;
-  }).join('\n');
-
-  const playersContext = targets.map(p => {
-    const roleName = ROLE_LABELS[p.role];
-    const side = ROLE_SIDE[p.role] === 'good' ? '正義 (Good)' : '邪惡 (Evil)';
-    
-    const known = Object.entries(p.visibleLabels).filter(([_id, label]) => label !== '未知 (Unknown)').map(([id, label]) => `- ${allPlayers.find(x=>x.id===Number(id))?.name}: ${label}`).join(', ');
-    const trust = allPlayers.map(x => x.id !== p.id ? `${x.name}:${state.trustMatrix[p.id][x.id].toFixed(2)}` : null).filter(Boolean).join(', ');
-    return `
---- Player ID: ${p.id} (${p.name}) ---
-Role: ${roleName} (${side})
-Vision: ${known || 'None'}
-Trust Matrix: ${trust}
-`;
-  }).join('\n');
-
-  let actionRequirement = '';
-  if (actionRequired === 'vote') {
-    const teamNames = state.proposedTeam.map(id => allPlayers.find(p => p.id === id)?.name).join(', ');
-    actionRequirement = `A team has been proposed: [${teamNames}]. All designated players must VOTE. Return true (Approve) or false (Reject) in \`action.vote\`. Remember, 5 rejects = Evil wins. Current reject count: ${state.rejectCount}.`;
-  } else if (actionRequired === 'mission') {
-    actionRequirement = `All designated players are on the mission! They must play a card. Return "success" or "fail" in \`action.mission\`. IF A PLAYER IS GOOD, THEY MUST PLAY "success".`;
-  }
-
-  return `
-You are playing Avalon. You are simulating MULTIPLE AI players simultaneously.
-Instead of playing as one person, you will provide the thoughts, actions, and chat messages for several distinct players in one response.
-
-GLOBAL GAME STATE: Round ${state.round + 1}, Good Wins: ${state.goodWins}, Evil Wins: ${state.evilWins}. Reject Count: ${state.rejectCount}/5
-RECENT HISTORY:
-${historyContext}
-RECENT CHATS:
-${chatContext || '(No chats yet)'}
-
-PLAYERS YOU MUST SIMULATE:
-${playersContext}
-
-RULES FOR EACH PLAYER:
-1. Speak in Traditional Chinese. Keep chat concisely to 1-2 sentences. Return \`null\` if they stay silent.
-2. If the player is Evil, they MUST bluff to look Good.
-3. If the player is Good, they must act purely on their limited knowledge and Trust Matrix.
-4. DO NOT mix up their roles. Ensure responses align perfectly with each individual's Role and Faction.
-
-ACTION REQUIRED FOR ALL PLAYERS:
-${actionRequirement}
-
-OUTPUT FORMAT:
-Return strictly a JSON object matching this structure EXACTLY (NO markdown wrapping):
-{
-  "responses": [
-    {
-      "playerId": 1, 
-      "thoughts": "String logic",
-      "chat": "Public chat or null",
-      "action": {
-        // e.g. "vote": boolean
-      }
-    },
-    // ... repeat for EVERY player requested
-  ]
-}
-`;
+  const snapshot = createPublicSnapshot(state, allPlayers);
+  const context = createSeatContext(player.id, state, allPlayers, snapshot);
+  return buildSeatPrompt(context, actionRequired);
 }
