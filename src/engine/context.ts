@@ -46,6 +46,13 @@ function describePublicEvent(event: GameActionEvent): string {
   }
 }
 
+/** Player-facing mission line. Only the already-public aggregate is allowed. */
+export function formatPublicMissionLog(
+  event: Extract<GameActionEvent, { type: 'mission' }>
+): string {
+  return `任務結算完畢！成功 ${event.successes} / 失敗 ${event.fails}（隊伍 [${event.team.join(', ')}]）`;
+}
+
 /**
  * Build the immutable public table view. It intentionally omits every hidden
  * field (role, side, visibility, trust rows, private facts, unannounced votes,

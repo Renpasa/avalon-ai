@@ -22,6 +22,9 @@ export interface ChatMessage {
 }
 
 export interface GameState {
+  /** Opaque identity for one match. Secret ballots/missions never cross it. */
+  matchId: string;
+
   // Turn ordering
   round: number; // 0 to 4 (representing 1st to 5th round)
   leaderIndex: number;

@@ -2,15 +2,18 @@ import type { GameConfig, Player } from '../types/avalon';
 import type { GameState, PublicSnapshot } from '../types/game';
 import { RulesError } from './errors';
 import { createPublicSnapshot } from './context';
-import { executeMission, submitVotes } from './gameLoop';
+import { canonicalSeatId, executeMission, sameSeats, submitVotes } from './gameLoop';
 
 /**
  * A frozen, simultaneous secret ballot. Every voter sees the same immutable
  * public snapshot; nothing is published until every seat has submitted.
  */
 export interface SecretBallot {
+  readonly matchId: string | undefined;
   readonly round: number;
   readonly leaderId: number;
+  readonly rejectCount: number;
+  readonly proposedTeam: readonly number[];
   readonly seats: readonly number[];
   readonly snapshot: PublicSnapshot;
   readonly submissions: Readonly<Record<number, boolean>>;
@@ -25,9 +28,18 @@ export function openBallot(
   if (state.phase !== 'voting') {
     throw new RulesError('PHASE', `Cannot open a ballot during ${state.phase}`);
   }
+  if (!Array.isArray(state.proposedTeam) || state.proposedTeam.length === 0) {
+    throw new RulesError('PHASE', 'No proposed team to put to a vote');
+  }
+  if (new Set(state.proposedTeam).size !== state.proposedTeam.length) {
+    throw new RulesError('TEAM_DUPLICATE', 'Proposed team contains duplicate seat ids');
+  }
   return Object.freeze({
+    matchId: state.matchId,
     round: state.round,
     leaderId: state.leaderIndex,
+    rejectCount: state.rejectCount,
+    proposedTeam: Object.freeze([...state.proposedTeam]),
     seats: Object.freeze(players.map((p) => p.id).sort((a, b) => a - b)),
     snapshot,
     submissions: Object.freeze({}),
@@ -38,6 +50,9 @@ export function openBallot(
 export function castVote(ballot: SecretBallot, seatId: number, approve: boolean): SecretBallot {
   if (ballot.closed) {
     throw new RulesError('BALLOT_CLOSED', 'Ballot already closed; late votes are rejected');
+  }
+  if (!Number.isInteger(seatId)) {
+    throw new RulesError('VOTE_UNKNOWN', `Seat ${String(seatId)} is not a canonical voter`);
   }
   if (!ballot.seats.includes(seatId)) {
     throw new RulesError('VOTE_UNKNOWN', `Seat ${seatId} is not voting in this ballot`);
@@ -75,12 +90,39 @@ export function closeBallot(
   if (state.phase !== 'voting' || state.round !== ballot.round) {
     throw new RulesError('PHASE', 'Ballot does not match the live voting phase');
   }
-  const missing = missingVotes(ballot);
+  if (
+    (state.matchId ?? null) !== (ballot.matchId ?? null) ||
+    state.leaderIndex !== ballot.leaderId ||
+    state.rejectCount !== ballot.rejectCount ||
+    !sameSeats(state.proposedTeam, ballot.proposedTeam)
+  ) {
+    throw new RulesError('PHASE', 'Ballot belongs to another match or proposal');
+  }
+
+  const seats = [...ballot.seats];
+  const seatSet = new Set(seats);
+  const submissions: Record<number, boolean> = {};
+  const seen = new Set<number>();
+  for (const [key, value] of Object.entries(ballot.submissions)) {
+    const seatId = canonicalSeatId(key);
+    if (seatId === null || !seatSet.has(seatId)) {
+      throw new RulesError('VOTE_UNKNOWN', `Seat ${key} is not a canonical voter`);
+    }
+    if (seen.has(seatId)) {
+      throw new RulesError('VOTE_DUPLICATE', `Seat ${seatId} voted more than once`);
+    }
+    if (typeof value !== 'boolean') {
+      throw new RulesError('VOTE_INVALID', `Vote for seat ${key} must be boolean`);
+    }
+    seen.add(seatId);
+    submissions[seatId] = value;
+  }
+  const missing = seats.filter((seatId) => !seen.has(seatId));
   if (missing.length > 0) {
     throw new RulesError('VOTE_MISSING', `Missing votes from seats ${missing.join(', ')}`);
   }
 
-  return submitVotes(state, { ...ballot.submissions }, config, players);
+  return submitVotes(state, submissions, config, players);
 }
 
 /**
@@ -88,7 +130,10 @@ export function closeBallot(
  * team member has submitted; the deterministic engine then resolves them.
  */
 export interface SecretMissionRound {
+  readonly matchId: string | undefined;
   readonly round: number;
+  readonly leaderId: number;
+  readonly rejectCount: number;
   readonly team: readonly number[];
   readonly snapshot: PublicSnapshot;
   readonly submissions: Readonly<Record<number, 'success' | 'fail'>>;
@@ -103,11 +148,22 @@ export function openMissionRound(
   if (state.phase !== 'mission') {
     throw new RulesError('PHASE', `Cannot open a mission during ${state.phase}`);
   }
-  if (state.proposedTeam.length === 0) {
+  if (!Array.isArray(state.proposedTeam) || state.proposedTeam.length === 0) {
     throw new RulesError('PHASE', 'No approved team to run a mission');
   }
+  if (new Set(state.proposedTeam).size !== state.proposedTeam.length) {
+    throw new RulesError('TEAM_DUPLICATE', 'Approved team contains duplicate seat ids');
+  }
+  for (const seatId of state.proposedTeam) {
+    if (!Number.isInteger(seatId) || !players.some((p) => p.id === seatId)) {
+      throw new RulesError('TEAM_UNKNOWN', `Seat ${seatId} is not at this table`);
+    }
+  }
   return Object.freeze({
+    matchId: state.matchId,
     round: state.round,
+    leaderId: state.leaderIndex,
+    rejectCount: state.rejectCount,
     team: Object.freeze([...state.proposedTeam]),
     snapshot,
     submissions: Object.freeze({}),
@@ -124,13 +180,16 @@ export function playSecretCard(
   if (mission.closed) {
     throw new RulesError('BALLOT_CLOSED', 'Mission already resolved; late cards are rejected');
   }
+  if (!Number.isInteger(seatId)) {
+    throw new RulesError('CARD_UNKNOWN', `Seat ${String(seatId)} is not a canonical mission member`);
+  }
   if (!mission.team.includes(seatId)) {
     throw new RulesError('CARD_UNKNOWN', `Seat ${seatId} is not on this mission`);
   }
   if (card !== 'success' && card !== 'fail') {
     throw new RulesError('CARD_INVALID', `Invalid mission card: ${String(card)}`);
   }
-  if (seatId in mission.submissions) {
+  if (Object.prototype.hasOwnProperty.call(mission.submissions, String(seatId))) {
     throw new RulesError('CARD_DUPLICATE', `Seat ${seatId} already played a card`);
   }
 
@@ -149,7 +208,9 @@ export function playSecretCard(
 }
 
 export function missingCards(mission: SecretMissionRound): number[] {
-  return mission.team.filter((seatId) => !(seatId in mission.submissions));
+  return mission.team.filter(
+    (seatId) => !Object.prototype.hasOwnProperty.call(mission.submissions, String(seatId))
+  );
 }
 
 export function missionRoundComplete(mission: SecretMissionRound): boolean {
@@ -168,11 +229,44 @@ export function closeMissionRound(
   if (state.phase !== 'mission' || state.round !== mission.round) {
     throw new RulesError('PHASE', 'Mission round does not match the live phase');
   }
-  const missing = missingCards(mission);
+  if (
+    (state.matchId ?? null) !== (mission.matchId ?? null) ||
+    state.leaderIndex !== mission.leaderId ||
+    state.rejectCount !== mission.rejectCount ||
+    !sameSeats(state.proposedTeam, mission.team)
+  ) {
+    throw new RulesError('PHASE', 'Mission belongs to another match or proposal');
+  }
+
+  const teamSet = new Set(mission.team);
+  const submissions: Record<number, 'success' | 'fail'> = {};
+  const seen = new Set<number>();
+  for (const [key, card] of Object.entries(mission.submissions)) {
+    const seatId = canonicalSeatId(key);
+    if (seatId === null || !teamSet.has(seatId)) {
+      throw new RulesError('CARD_UNKNOWN', `Seat ${key} is not a canonical mission member`);
+    }
+    if (seen.has(seatId)) {
+      throw new RulesError('CARD_DUPLICATE', `Seat ${seatId} played more than one card`);
+    }
+    if (card !== 'success' && card !== 'fail') {
+      throw new RulesError('CARD_INVALID', `Invalid mission card: ${String(card)}`);
+    }
+    const player = players.find((p) => p.id === seatId);
+    if (!player) {
+      throw new RulesError('CARD_UNKNOWN', `Seat ${seatId} is not at this table`);
+    }
+    if (player.side === 'good' && card === 'fail') {
+      throw new RulesError('GOOD_ONLY_SUCCESS', `Good seat ${seatId} cannot play fail`);
+    }
+    seen.add(seatId);
+    submissions[seatId] = card;
+  }
+  const missing = mission.team.filter((seatId) => !seen.has(seatId));
   if (missing.length > 0) {
     throw new RulesError('CARD_MISSING', `Missing cards from seats ${missing.join(', ')}`);
   }
 
-  const cards = mission.team.map((seatId) => mission.submissions[seatId]);
+  const cards = mission.team.map((seatId) => submissions[seatId]);
   return executeMission(state, cards, config, players);
 }

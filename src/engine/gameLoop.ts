@@ -5,10 +5,31 @@ import { RulesError } from './errors';
 import { shouldTriggerLake } from './lake';
 import { initializeTrustMatrix, applyActionToTrustMatrix } from './ai';
 
+let matchSequence = 0;
+
+function nextMatchId(): string {
+  matchSequence += 1;
+  return `match-${Date.now().toString(36)}-${matchSequence}`;
+}
+
+const CANONICAL_SEAT_KEY = /^(0|[1-9]\d*)$/;
+
+/** A canonical decimal seat key, or null for aliases such as "00"/"04". */
+export function canonicalSeatId(key: string): number | null {
+  if (!CANONICAL_SEAT_KEY.test(key)) return null;
+  const id = Number(key);
+  return Number.isInteger(id) ? id : null;
+}
+
+export function sameSeats(a: readonly number[], b: readonly number[]): boolean {
+  return a.length === b.length && a.every((seatId, index) => seatId === b[index]);
+}
+
 export function createInitialGameState(config: GameConfig, players: Player[]): GameState {
   const leaderIndex = Math.floor(Math.random() * config.playerCount);
 
   return {
+    matchId: nextMatchId(),
     round: 0,
     leaderIndex,
     rejectCount: 0,
@@ -37,12 +58,12 @@ export function proposeTeam(
   state: GameState,
   teamIds: number[],
   players: Player[],
-  actorId?: number
+  actorId: number
 ): GameState {
   if (state.phase !== 'proposing') {
     throw new RulesError('PHASE', `Cannot propose during ${state.phase}`);
   }
-  if (actorId !== undefined && actorId !== state.leaderIndex) {
+  if (!Number.isInteger(actorId) || actorId !== state.leaderIndex) {
     throw new RulesError('ACTOR', `Seat ${actorId} is not the leader (${state.leaderIndex})`);
   }
 
@@ -96,19 +117,38 @@ export function submitVotes(
     throw new RulesError('PHASE', `Cannot vote during ${state.phase}`);
   }
 
-  const seats = players.map((p) => p.id);
-  for (const seatId of seats) {
-    if (!(seatId in votes)) {
-      throw new RulesError('VOTE_MISSING', `Seat ${seatId} has not voted`);
-    }
+  if (!votes || typeof votes !== 'object') {
+    throw new RulesError('VOTE_INVALID', 'Votes must be a seat-keyed object');
   }
+
+  const seats = players.map((p) => p.id).sort((a, b) => a - b);
+  const seatSet = new Set(seats);
+  const normalized: Record<number, boolean> = {};
+  const seen = new Set<number>();
   for (const [key, value] of Object.entries(votes)) {
-    const seatId = Number(key);
-    if (!Number.isInteger(seatId) || !seats.includes(seatId)) {
-      throw new RulesError('VOTE_UNKNOWN', `Seat ${key} is not at this table`);
+    const seatId = canonicalSeatId(key);
+    if (seatId === null) {
+      const alias = Number(key);
+      if (Number.isInteger(alias) && seen.has(alias)) {
+        throw new RulesError('VOTE_DUPLICATE', `Seat ${alias} voted more than once`);
+      }
+      throw new RulesError('VOTE_UNKNOWN', `Seat ${key} is not a canonical seat at this table`);
+    }
+    if (!seatSet.has(seatId)) {
+      throw new RulesError('VOTE_UNKNOWN', `Seat ${key} is not a canonical seat at this table`);
+    }
+    if (seen.has(seatId)) {
+      throw new RulesError('VOTE_DUPLICATE', `Seat ${seatId} voted more than once`);
     }
     if (typeof value !== 'boolean') {
       throw new RulesError('VOTE_INVALID', `Vote for seat ${key} must be boolean`);
+    }
+    seen.add(seatId);
+    normalized[seatId] = value;
+  }
+  for (const seatId of seats) {
+    if (!seen.has(seatId)) {
+      throw new RulesError('VOTE_MISSING', `Seat ${seatId} has not voted`);
     }
   }
 
@@ -116,7 +156,7 @@ export function submitVotes(
     type: 'vote',
     round: state.round,
     proposedTeam: [...state.proposedTeam],
-    votes: { ...votes },
+    votes: { ...normalized },
   };
   const trustMatrix = applyActionToTrustMatrix(
     state.trustMatrix,
@@ -126,13 +166,13 @@ export function submitVotes(
   );
   const gameHistory = [...state.gameHistory, action];
 
-  const approveCount = Object.values(votes).filter((v) => v).length;
-  const rejectCount = Object.values(votes).filter((v) => !v).length;
+  const approveCount = Object.values(normalized).filter((v) => v).length;
+  const rejectCount = Object.values(normalized).filter((v) => !v).length;
   const isApproved = approveCount > rejectCount;
 
   if (isApproved) {
     // Mission approved, go to mission phase
-    return { ...state, votes, phase: 'mission', missionCards: [], gameHistory, trustMatrix };
+    return { ...state, votes: normalized, phase: 'mission', missionCards: [], gameHistory, trustMatrix };
   }
 
   // Mission rejected
@@ -147,7 +187,7 @@ export function submitVotes(
 
     const nextState: GameState = {
       ...state,
-      votes,
+      votes: normalized,
       rejectCount: newRejectCount,
       missionResults: newResults,
       evilWins,
@@ -165,7 +205,7 @@ export function submitVotes(
   // Advance leader, stay in proposing
   return {
     ...state,
-    votes,
+    votes: normalized,
     rejectCount: newRejectCount,
     leaderIndex: (state.leaderIndex + 1) % config.playerCount,
     phase: 'proposing',
@@ -185,15 +225,35 @@ export function executeMission(
   if (state.phase !== 'mission') {
     throw new RulesError('PHASE', `Cannot execute a mission during ${state.phase}`);
   }
-  if (!Array.isArray(cards) || cards.length !== state.proposedTeam.length) {
+  const team = state.proposedTeam;
+  if (!Array.isArray(team) || team.length === 0) {
+    throw new RulesError('PHASE', 'No approved team to execute');
+  }
+  if (new Set(team).size !== team.length) {
+    throw new RulesError('TEAM_DUPLICATE', 'Approved team contains duplicate seat ids');
+  }
+  for (const seatId of team) {
+    if (!Number.isInteger(seatId) || !players.some((p) => p.id === seatId)) {
+      throw new RulesError('TEAM_UNKNOWN', `Seat ${seatId} is not at this table`);
+    }
+  }
+  if (!Array.isArray(cards) || cards.length !== team.length) {
     throw new RulesError(
       'CARD_MISSING',
-      `Expected ${state.proposedTeam.length} mission cards, received ${Array.isArray(cards) ? cards.length : 0}`
+      `Expected ${team.length} mission cards, received ${Array.isArray(cards) ? cards.length : 0}`
     );
   }
-  for (const card of cards) {
+  for (let index = 0; index < cards.length; index += 1) {
+    const card = cards[index];
     if (card !== 'success' && card !== 'fail') {
       throw new RulesError('CARD_INVALID', `Invalid mission card: ${String(card)}`);
+    }
+    const player = players.find((p) => p.id === team[index]);
+    if (!player) {
+      throw new RulesError('TEAM_UNKNOWN', `Seat ${team[index]} is not at this table`);
+    }
+    if (player.side === 'good' && card === 'fail') {
+      throw new RulesError('GOOD_ONLY_SUCCESS', `Good seat ${player.id} cannot play fail`);
     }
   }
 
@@ -284,7 +344,7 @@ export function resolveAssassination(
   state: GameState,
   targetId: number,
   players: Player[],
-  actorId?: number
+  actorId: number
 ): GameState {
   if (state.phase !== 'assassination') {
     throw new RulesError('PHASE', `Cannot assassinate during ${state.phase}`);
@@ -294,8 +354,11 @@ export function resolveAssassination(
   if (!assassin) {
     throw new RulesError('TARGET_INVALID', 'No Assassin is alive at this table');
   }
-  if (actorId !== undefined && actorId !== assassin.id) {
+  if (!Number.isInteger(actorId) || actorId !== assassin.id) {
     throw new RulesError('ACTOR', `Seat ${actorId} is not the Assassin (${assassin.id})`);
+  }
+  if (!Number.isInteger(targetId)) {
+    throw new RulesError('TARGET_INVALID', `Seat ${String(targetId)} is not a canonical target`);
   }
   if (targetId === assassin.id) {
     throw new RulesError('TARGET_SELF', 'The Assassin cannot target itself');

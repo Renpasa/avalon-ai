@@ -19,8 +19,9 @@ import {
 } from '../engine/ballot';
 import { inspectPlayer } from '../engine/lake';
 import { aiAssassinate, aiPlayCard, aiProposeTeam, aiVote } from '../engine/ai';
-import { createPublicSnapshot } from '../engine/context';
+import { createPublicSnapshot, formatPublicMissionLog } from '../engine/context';
 import { llmManager } from '../engine/LlmManager';
+import { appendModes, modeLabel, summarizeModes } from '../engine/provenance';
 
 import MissionTracker from './MissionTracker';
 import VoteTracker from './VoteTracker';
@@ -51,12 +52,6 @@ function makeChat(senderId: number | 'system', text: string): ChatMessage {
   };
 }
 
-function modeLabel(mode: LlmMode, modelId: string): string {
-  if (mode === 'live') return `LIVE · ${modelId}`;
-  if (mode === 'mock') return 'MOCK · 無 API 呼叫';
-  return 'FALLBACK · 啟發式';
-}
-
 export default function GameBoard({ players, config, onRestart }: Props) {
   const [state, dispatch] = useReducer(
     (s: GameState, action: Partial<GameState> | ((s: GameState) => Partial<GameState>)) => {
@@ -69,9 +64,12 @@ export default function GameBoard({ players, config, onRestart }: Props) {
   const [lakeResult, setLakeResult] = useState<Side | undefined>(undefined);
   const [gameLog, setGameLog] = useState<string[]>([]);
   const [isLLMThinking, setIsLLMThinking] = useState<string>('');
-  const [aiMode, setAiMode] = useState<LlmMode>(llmManager.mode);
+  const [modeHistory, setModeHistory] = useState<LlmMode[]>([]);
   const [pendingVotes, setPendingVotes] = useState<Record<number, boolean>>({});
   const [pendingCards, setPendingCards] = useState<Record<number, 'success' | 'fail'>>({});
+
+  // A later live success must never relabel an earlier fallback as live.
+  const aiMode = summarizeModes(modeHistory) ?? llmManager.mode;
 
   const phaseKey = `${state.round}:${state.phase}:${state.leaderIndex}`;
   const snapshotRef = useRef<{ key: string; snapshot: PublicSnapshot } | null>(null);
@@ -171,7 +169,7 @@ export default function GameBoard({ players, config, onRestart }: Props) {
           }
 
           log(`${leader.name} 提議了隊伍: ${next.proposedTeam.map((id) => players.find((p) => p.id === id)?.name).join(', ')}`);
-          setAiMode(mode);
+          setModeHistory((prev) => appendModes(prev, [mode]));
           setIsLLMThinking('');
           dispatch({
             ...next,
@@ -189,7 +187,7 @@ export default function GameBoard({ players, config, onRestart }: Props) {
           setIsLLMThinking('其他玩家正在秘密投票...');
           const collected: Record<number, boolean> = { ...pendingVotes };
           const chats: ChatMessage[] = [];
-          let mode: LlmMode = llmManager.mode;
+          const modes: LlmMode[] = [];
 
           for (const voter of players.filter((p) => p.isAI)) {
             if (collected[voter.id] !== undefined) continue;
@@ -202,7 +200,7 @@ export default function GameBoard({ players, config, onRestart }: Props) {
                 snapshot,
               });
               if (isCancelled) return;
-              mode = outcome.receipt.mode;
+              modes.push(outcome.receipt.mode);
               if (outcome.data.chat) chats.push(makeChat(voter.id, outcome.data.chat));
               const vote = outcome.data.action.vote;
               if (typeof vote !== 'boolean') throw new Error('LLM vote invalid');
@@ -210,7 +208,7 @@ export default function GameBoard({ players, config, onRestart }: Props) {
             } catch (e) {
               if (isCancelled) return;
               console.error('[GameBoard] Voting fallback', e);
-              mode = 'fallback';
+              modes.push('fallback');
               collected[voter.id] = aiVote(state, voter, state.proposedTeam, voter.persona);
             }
           }
@@ -226,7 +224,7 @@ export default function GameBoard({ players, config, onRestart }: Props) {
             const approveNames = players.filter((p) => next.votes[p.id]).map((p) => p.name).join(', ') || '無';
             const rejectNames = players.filter((p) => !next.votes[p.id]).map((p) => p.name).join(', ') || '無';
             log(`【投票結果】贊成: ${approveNames} | 反對: ${rejectNames}`);
-            setAiMode(mode);
+            setModeHistory((prev) => appendModes(prev, modes));
             setIsLLMThinking('');
             setPendingVotes({});
             dispatch({ ...next, chatHistory: [...next.chatHistory, ...chats] });
@@ -247,7 +245,7 @@ export default function GameBoard({ players, config, onRestart }: Props) {
           setIsLLMThinking('出任務成員正在秘密出牌...');
           const collected: Record<number, 'success' | 'fail'> = { ...pendingCards };
           const chats: ChatMessage[] = [];
-          let mode: LlmMode = llmManager.mode;
+          const modes: LlmMode[] = [];
           const aiTeam = state.proposedTeam.filter(
             (id) => players.find((p) => p.id === id)?.isAI
           );
@@ -266,7 +264,7 @@ export default function GameBoard({ players, config, onRestart }: Props) {
                 snapshot,
               });
               if (isCancelled) return;
-              mode = outcome.receipt.mode;
+              modes.push(outcome.receipt.mode);
               if (outcome.data.chat) chats.push(makeChat(seatId, outcome.data.chat));
               card = outcome.data.action.mission === 'fail' ? 'fail' : 'success';
               // The engine enforces this too; never submit an illegal Good card.
@@ -274,7 +272,7 @@ export default function GameBoard({ players, config, onRestart }: Props) {
             } catch (e) {
               if (isCancelled) return;
               console.error('[GameBoard] Mission fallback', e);
-              mode = 'fallback';
+              modes.push('fallback');
               card = aiPlayCard(state, player, player.persona);
             }
             collected[seatId] = card;
@@ -287,9 +285,9 @@ export default function GameBoard({ players, config, onRestart }: Props) {
             }
             const next = closeMissionRound(mission, state, config, players);
 
-            const successCount = next.missionResults[state.round] === 'success' ? 1 : 0;
-            log(`任務結算完畢！${successCount ? '成功' : '失敗'}（{${Object.values(collected).join(', ')}}）`);
-            setAiMode(mode);
+            const lastEvent = next.gameHistory[next.gameHistory.length - 1];
+            if (lastEvent?.type === 'mission') log(formatPublicMissionLog(lastEvent));
+            setModeHistory((prev) => appendModes(prev, modes));
             setIsLLMThinking('');
             setPendingCards({});
             dispatch({ ...next, chatHistory: [...next.chatHistory, ...chats] });
@@ -336,7 +334,7 @@ export default function GameBoard({ players, config, onRestart }: Props) {
           const next = resolveAssassination(state, target, players, assassin.id);
           const targetName = players.find((p) => p.id === target)?.name;
           log(`${assassin.name} (刺客) 選擇刺殺了 ${targetName}！`);
-          setAiMode(mode);
+          setModeHistory((prev) => appendModes(prev, [mode]));
           setIsLLMThinking('');
           dispatch({
             ...next,
@@ -561,7 +559,17 @@ export default function GameBoard({ players, config, onRestart }: Props) {
               </div>
             )}
             {state.phase === 'assassination' && (
-              <AssassinationPanel assassin={players.find((p) => p.role === 'assassin')!} isHuman={players.find((p) => p.role === 'assassin')?.id === config.humanPlayerIndex} players={players} onSubmit={(tid) => dispatch((s) => resolveAssassination(s, tid, players))} />
+              <AssassinationPanel
+                assassin={players.find((p) => p.role === 'assassin')!}
+                isHuman={players.find((p) => p.role === 'assassin')?.id === config.humanPlayerIndex}
+                players={players}
+                onSubmit={(tid) =>
+                  dispatch((s) => {
+                    const assassin = players.find((p) => p.role === 'assassin');
+                    return assassin ? resolveAssassination(s, tid, players, assassin.id) : s;
+                  })
+                }
+              />
             )}
           </div>
 
