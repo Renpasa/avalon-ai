@@ -44,7 +44,7 @@ function playGoodMission(state, team, config, players, executeMission, proposeTe
   assert.equal(proposed.phase, 'voting');
   const approved = submitVotes(proposed, allVotes, config, players);
   assert.equal(approved.phase, 'mission');
-  return executeMission(approved, team.map(() => 'success'), config, players);
+  return executeMission(approved, Object.fromEntries(team.map((id) => [id, 'success'])), config, players);
 }
 
 test('third Good success with Lake enabled opens assassination instead of finishing', async () => {

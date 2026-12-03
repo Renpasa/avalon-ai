@@ -40,12 +40,14 @@ function mission(f, success) {
   assert.equal(state.phase, 'proposing');
   const size = sizes[state.round];
   const team = success ? [0, 1, 2].slice(0, size) : [3, 0, 1].slice(0, size);
-  const cards = team.map(id => !success && id === 3 ? 'fail' : 'success');
+  const submissions = Object.fromEntries(
+    team.map(id => [id, !success && id === 3 ? 'fail' : 'success'])
+  );
   const proposed = proposeTeam(state, team, players, state.leaderIndex);
   assert.equal(proposed.phase, 'voting');
   const approved = submitVotes(proposed, allVotes(true), config, players);
   assert.equal(approved.phase, 'mission');
-  f.state = executeMission(approved, cards, config, players);
+  f.state = executeMission(approved, submissions, config, players);
   return f.state;
 }
 function threeSuccesses(f) {

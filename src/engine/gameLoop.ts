@@ -25,6 +25,14 @@ export function sameSeats(a: readonly number[], b: readonly number[]): boolean {
   return a.length === b.length && a.every((seatId, index) => seatId === b[index]);
 }
 
+/** Real matches always carry a non-empty identity; synthetic states must too. */
+export function matchIdOf(state: GameState): string {
+  if (typeof state.matchId !== 'string' || state.matchId.length === 0) {
+    throw new RulesError('PHASE', 'A non-empty match identity is required');
+  }
+  return state.matchId;
+}
+
 export function createInitialGameState(config: GameConfig, players: Player[]): GameState {
   const leaderIndex = Math.floor(Math.random() * config.playerCount);
 
@@ -218,7 +226,7 @@ export function submitVotes(
 // 3. Execute mission -> RoundEnd phase
 export function executeMission(
   state: GameState,
-  cards: ('success' | 'fail')[],
+  submissions: Record<number, 'success' | 'fail'>,
   config: GameConfig,
   players: Player[]
 ): GameState {
@@ -237,25 +245,47 @@ export function executeMission(
       throw new RulesError('TEAM_UNKNOWN', `Seat ${seatId} is not at this table`);
     }
   }
-  if (!Array.isArray(cards) || cards.length !== team.length) {
-    throw new RulesError(
-      'CARD_MISSING',
-      `Expected ${team.length} mission cards, received ${Array.isArray(cards) ? cards.length : 0}`
-    );
+  if (!submissions || typeof submissions !== 'object' || Array.isArray(submissions)) {
+    throw new RulesError('CARD_INVALID', 'Mission cards must be keyed by seat');
   }
-  for (let index = 0; index < cards.length; index += 1) {
-    const card = cards[index];
+
+  const teamSet = new Set(team);
+  const normalized: Record<number, 'success' | 'fail'> = {};
+  const seen = new Set<number>();
+  for (const [key, card] of Object.entries(submissions)) {
+    const seatId = canonicalSeatId(key);
+    if (seatId === null) {
+      const alias = Number(key);
+      if (Number.isInteger(alias) && seen.has(alias)) {
+        throw new RulesError('CARD_DUPLICATE', `Seat ${alias} played more than one card`);
+      }
+      throw new RulesError('CARD_UNKNOWN', `Seat ${key} is not a canonical mission member`);
+    }
+    if (!teamSet.has(seatId)) {
+      throw new RulesError('CARD_UNKNOWN', `Seat ${seatId} is not on this mission`);
+    }
+    if (seen.has(seatId)) {
+      throw new RulesError('CARD_DUPLICATE', `Seat ${seatId} played more than one card`);
+    }
     if (card !== 'success' && card !== 'fail') {
       throw new RulesError('CARD_INVALID', `Invalid mission card: ${String(card)}`);
     }
-    const player = players.find((p) => p.id === team[index]);
+    const player = players.find((p) => p.id === seatId);
     if (!player) {
-      throw new RulesError('TEAM_UNKNOWN', `Seat ${team[index]} is not at this table`);
+      throw new RulesError('TEAM_UNKNOWN', `Seat ${seatId} is not at this table`);
     }
     if (player.side === 'good' && card === 'fail') {
       throw new RulesError('GOOD_ONLY_SUCCESS', `Good seat ${player.id} cannot play fail`);
     }
+    seen.add(seatId);
+    normalized[seatId] = card;
   }
+  const missing = team.filter((seatId) => !seen.has(seatId));
+  if (missing.length > 0) {
+    throw new RulesError('CARD_MISSING', `Missing cards from seats ${missing.join(', ')}`);
+  }
+
+  const cards = team.map((seatId) => normalized[seatId]);
 
   const failCount = cards.filter((c) => c === 'fail').length;
   const successCount = cards.length - failCount;

@@ -200,11 +200,11 @@ export default function GameBoard({ players, config, onRestart }: Props) {
                 snapshot,
               });
               if (isCancelled) return;
-              modes.push(outcome.receipt.mode);
               if (outcome.data.chat) chats.push(makeChat(voter.id, outcome.data.chat));
               const vote = outcome.data.action.vote;
               if (typeof vote !== 'boolean') throw new Error('LLM vote invalid');
               collected[voter.id] = vote;
+              modes.push(outcome.receipt.mode);
             } catch (e) {
               if (isCancelled) return;
               console.error('[GameBoard] Voting fallback', e);
@@ -264,11 +264,15 @@ export default function GameBoard({ players, config, onRestart }: Props) {
                 snapshot,
               });
               if (isCancelled) return;
-              modes.push(outcome.receipt.mode);
               if (outcome.data.chat) chats.push(makeChat(seatId, outcome.data.chat));
-              card = outcome.data.action.mission === 'fail' ? 'fail' : 'success';
+              const claimed = outcome.data.action.mission;
+              if (claimed !== 'success' && claimed !== 'fail') {
+                throw new Error('LLM mission card invalid');
+              }
+              card = claimed;
               // The engine enforces this too; never submit an illegal Good card.
               if (player.side === 'good') card = 'success';
+              modes.push(outcome.receipt.mode);
             } catch (e) {
               if (isCancelled) return;
               console.error('[GameBoard] Mission fallback', e);

@@ -2,14 +2,14 @@ import type { GameConfig, Player } from '../types/avalon';
 import type { GameState, PublicSnapshot } from '../types/game';
 import { RulesError } from './errors';
 import { createPublicSnapshot } from './context';
-import { canonicalSeatId, executeMission, sameSeats, submitVotes } from './gameLoop';
+import { canonicalSeatId, executeMission, matchIdOf, sameSeats, submitVotes } from './gameLoop';
 
 /**
  * A frozen, simultaneous secret ballot. Every voter sees the same immutable
  * public snapshot; nothing is published until every seat has submitted.
  */
 export interface SecretBallot {
-  readonly matchId: string | undefined;
+  readonly matchId: string;
   readonly round: number;
   readonly leaderId: number;
   readonly rejectCount: number;
@@ -34,8 +34,9 @@ export function openBallot(
   if (new Set(state.proposedTeam).size !== state.proposedTeam.length) {
     throw new RulesError('TEAM_DUPLICATE', 'Proposed team contains duplicate seat ids');
   }
+  const matchId = matchIdOf(state);
   return Object.freeze({
-    matchId: state.matchId,
+    matchId,
     round: state.round,
     leaderId: state.leaderIndex,
     rejectCount: state.rejectCount,
@@ -91,7 +92,9 @@ export function closeBallot(
     throw new RulesError('PHASE', 'Ballot does not match the live voting phase');
   }
   if (
-    (state.matchId ?? null) !== (ballot.matchId ?? null) ||
+    typeof ballot.matchId !== 'string' ||
+    ballot.matchId.length === 0 ||
+    matchIdOf(state) !== ballot.matchId ||
     state.leaderIndex !== ballot.leaderId ||
     state.rejectCount !== ballot.rejectCount ||
     !sameSeats(state.proposedTeam, ballot.proposedTeam)
@@ -130,7 +133,7 @@ export function closeBallot(
  * team member has submitted; the deterministic engine then resolves them.
  */
 export interface SecretMissionRound {
-  readonly matchId: string | undefined;
+  readonly matchId: string;
   readonly round: number;
   readonly leaderId: number;
   readonly rejectCount: number;
@@ -159,8 +162,9 @@ export function openMissionRound(
       throw new RulesError('TEAM_UNKNOWN', `Seat ${seatId} is not at this table`);
     }
   }
+  const matchId = matchIdOf(state);
   return Object.freeze({
-    matchId: state.matchId,
+    matchId,
     round: state.round,
     leaderId: state.leaderIndex,
     rejectCount: state.rejectCount,
@@ -230,7 +234,9 @@ export function closeMissionRound(
     throw new RulesError('PHASE', 'Mission round does not match the live phase');
   }
   if (
-    (state.matchId ?? null) !== (mission.matchId ?? null) ||
+    typeof mission.matchId !== 'string' ||
+    mission.matchId.length === 0 ||
+    matchIdOf(state) !== mission.matchId ||
     state.leaderIndex !== mission.leaderId ||
     state.rejectCount !== mission.rejectCount ||
     !sameSeats(state.proposedTeam, mission.team)
@@ -267,6 +273,5 @@ export function closeMissionRound(
     throw new RulesError('CARD_MISSING', `Missing cards from seats ${missing.join(', ')}`);
   }
 
-  const cards = mission.team.map((seatId) => submissions[seatId]);
-  return executeMission(state, cards, config, players);
+  return executeMission(state, submissions, config, players);
 }

@@ -52,6 +52,7 @@ function makeTrustMatrix(size = 5) {
 
 function makeState(overrides = {}) {
   return {
+    matchId: 'secret-actions-match',
     round: 0,
     leaderIndex: 0,
     rejectCount: 0,
@@ -221,21 +222,21 @@ test('A3 vote aggregate rejects missing, invalid, unknown and late submissions',
   assert.deepEqual(state.votes, {}, 'engine validation must not mutate the caller state');
 });
 
-test('A3 mission execution validates phase, card count and card values', () => {
+test('A3 mission execution validates phase, exact seat-keyed team and card values', () => {
   const players = makePlayers();
   const state = makeState({ phase: 'mission', proposedTeam: [0, 3] });
 
-  assert.throws(() => engine.executeMission(state, ['success'], CONFIG, players), ruleCode('CARD_MISSING'));
+  assert.throws(() => engine.executeMission(state, { 0: 'success' }, CONFIG, players), ruleCode('CARD_MISSING'));
   assert.throws(
-    () => engine.executeMission(state, ['success', 'betray'], CONFIG, players),
+    () => engine.executeMission(state, { 0: 'success', 3: 'betray' }, CONFIG, players),
     ruleCode('CARD_INVALID')
   );
   assert.throws(
-    () => engine.executeMission({ ...state, phase: 'voting' }, ['success', 'success'], CONFIG, players),
+    () => engine.executeMission({ ...state, phase: 'voting' }, { 0: 'success', 3: 'success' }, CONFIG, players),
     ruleCode('PHASE')
   );
 
-  const resolved = engine.executeMission(state, ['success', 'fail'], CONFIG, players);
+  const resolved = engine.executeMission(state, { 0: 'success', 3: 'fail' }, CONFIG, players);
   assert.equal(resolved.missionResults[0], 'fail');
 });
 

@@ -64,6 +64,7 @@ function makeTrustMatrix(size = 5) {
 
 function makeState(overrides = {}) {
   return {
+    matchId: 'repair-regressions-match',
     round: 0,
     leaderIndex: 0,
     rejectCount: 0,
@@ -210,6 +211,48 @@ test('R1 a mission cannot be resolved from a different match with identical publ
   );
 });
 
+test('R1 secret rounds reject synthetic states without a non-empty matchId', () => {
+  const players = makePlayers();
+  const { matchId: _ballotId, ...ballotState } = makeState({
+    phase: 'voting',
+    proposedTeam: [0, 1],
+  });
+  assert.throws(
+    () => engine.openBallot(ballotState, players),
+    ruleCode('PHASE'),
+    'a missing match identity is not a match'
+  );
+  assert.throws(
+    () => engine.openBallot({ ...ballotState, matchId: '' }, players),
+    ruleCode('PHASE'),
+    'an empty match identity is not a match'
+  );
+
+  const voting = makeState({ phase: 'voting', proposedTeam: [0, 1] });
+  const ballot = completeBallot(engine.openBallot(voting, players));
+  assert.throws(
+    () => engine.closeBallot({ ...ballot, matchId: '' }, voting, CONFIG, players),
+    ruleCode('PHASE')
+  );
+
+  const { matchId: _missionId, ...missionState } = makeState({
+    phase: 'mission',
+    proposedTeam: [0, 1],
+  });
+  assert.throws(
+    () => engine.openMissionRound(missionState, players),
+    ruleCode('PHASE'),
+    'a mission round cannot exist without a match identity'
+  );
+
+  const missionReady = makeState({ phase: 'mission', proposedTeam: [0, 1] });
+  const mission = completeMission(engine.openMissionRound(missionReady, players), players);
+  assert.throws(
+    () => engine.closeMissionRound({ ...mission, matchId: '' }, missionReady, CONFIG, players),
+    ruleCode('PHASE')
+  );
+});
+
 // ── Defect 2: authoritative validation ─────────────────
 
 test('R2 vote aggregates reject aliased seat keys such as 00 and 04', () => {
@@ -257,21 +300,32 @@ test('R2 vote aggregates require an exact unique complete set of canonical seats
   assert.deepEqual(resolved.votes, complete);
 });
 
-test('R2 direct mission execution rejects an illegal Good fail card', () => {
+test('R2 direct mission execution requires exact seat-keyed submissions', () => {
   const players = makePlayers();
   const state = makeState({ phase: 'mission', proposedTeam: [0, 1] });
 
   assert.throws(
-    () => engine.executeMission(state, ['fail', 'success'], CONFIG, players),
-    ruleCode('GOOD_ONLY_SUCCESS'),
-    'positional cards are bound to the approved team, so a Good fail is detectable'
+    () => engine.executeMission(state, { 0: 'success' }, CONFIG, players),
+    ruleCode('CARD_MISSING'),
+    'an incomplete seat-keyed submission is missing participants'
   );
   assert.throws(
-    () => engine.executeMission(state, ['success'], CONFIG, players),
-    ruleCode('CARD_MISSING')
+    () => engine.executeMission(state, { 0: 'success', 1: 'success', 2: 'fail' }, CONFIG, players),
+    ruleCode('CARD_UNKNOWN'),
+    'a seat outside the approved team is an extra participant'
+  );
+  assert.throws(
+    () => engine.executeMission(state, { 0: 'fail', 1: 'success' }, CONFIG, players),
+    ruleCode('GOOD_ONLY_SUCCESS'),
+    'seat identity makes a Good fail detectable'
+  );
+  assert.throws(
+    () => engine.executeMission(state, ['success', 'success'], CONFIG, players),
+    ruleCode('CARD_INVALID'),
+    'a positional array must not bypass seat identity'
   );
 
-  const resolved = engine.executeMission(state, ['success', 'success'], CONFIG, players);
+  const resolved = engine.executeMission(state, { 0: 'success', 1: 'success' }, CONFIG, players);
   assert.equal(resolved.missionResults[0], 'success');
 });
 
