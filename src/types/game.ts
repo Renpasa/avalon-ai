@@ -1,4 +1,4 @@
-import type { Side } from './avalon';
+import type { Persona, Role, Side } from './avalon';
 
 export type GamePhase = 'proposing' | 'voting' | 'mission' | 'roundEnd' | 'lake' | 'assassination' | 'finished';
 export type MissionResult = 'success' | 'fail' | 'pending';
@@ -22,6 +22,9 @@ export interface ChatMessage {
 }
 
 export interface GameState {
+  /** Opaque identity for one match. Secret ballots/missions never cross it. */
+  matchId: string;
+
   // Turn ordering
   round: number; // 0 to 4 (representing 1st to 5th round)
   leaderIndex: number;
@@ -55,6 +58,91 @@ export interface GameState {
 
   // Milestone 4: Chat Integration
   chatHistory: ChatMessage[];
+
+  // Goal #202: seat-private knowledge. Keyed by seat id, never rendered to
+  // other seats and reset by createInitialGameState for every new match.
+  privateFacts?: Record<number, PrivateFact[]>;
+}
+
+// ── Goal #202: seat-private facts ─────────────────────
+
+/** A fact a seat privately confirmed at the table. */
+export interface LakeFact {
+  kind: 'lake';
+  targetId: number;
+  allegiance: Side;
+  round: number;
+}
+
+export type PrivateFact = LakeFact;
+
+// ── Goal #202: immutable public view ──────────────────
+
+export interface PublicPlayer {
+  readonly id: number;
+  readonly name: string;
+  readonly isAI: boolean;
+}
+
+/**
+ * Everything every seat may know at a point in time. Deliberately excludes
+ * roles, sides, visibility, trust rows, private facts, unannounced votes and
+ * unpublished mission cards.
+ */
+export interface PublicSnapshot {
+  readonly round: number;
+  readonly leaderIndex: number;
+  readonly rejectCount: number;
+  readonly goodWins: number;
+  readonly evilWins: number;
+  readonly phase: GamePhase;
+  readonly proposedTeam: readonly number[];
+  readonly lakeHolder: number | null;
+  readonly lakeHistory: readonly number[];
+  readonly missionResults: readonly MissionResult[];
+  readonly winner: Side | null;
+  readonly history: readonly GameActionEvent[];
+  readonly chat: readonly { readonly senderId: number | 'system'; readonly text: string }[];
+  readonly players: readonly PublicPlayer[];
+}
+
+// ── Goal #202: per-seat authorized context ────────────
+
+export type LlmAction = 'propose' | 'vote' | 'mission' | 'assassinate';
+export type LlmMode = 'live' | 'mock' | 'fallback';
+
+export interface LlmReceipt {
+  mode: LlmMode;
+  model: string;
+  seatId: number;
+  action: LlmAction;
+  transport: string;
+}
+
+export interface TrustView {
+  readonly id: number;
+  readonly name: string;
+  readonly score: number;
+}
+
+export interface SeenPlayer {
+  readonly id: number;
+  readonly name: string;
+  readonly label: string;
+}
+
+/** Exactly what one AI seat is allowed to know when it acts. */
+export interface SeatContext {
+  readonly seatId: number;
+  readonly name: string;
+  readonly role: Role;
+  readonly side: Side;
+  readonly persona: Persona;
+  readonly visible: readonly SeenPlayer[];
+  readonly trust: readonly TrustView[];
+  readonly privateFacts: readonly PrivateFact[];
+  readonly memory: readonly string[];
+  readonly public: PublicSnapshot;
 }
 
 // ── Mission Sizes Table ──────────────────────────────

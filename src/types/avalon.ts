@@ -39,12 +39,29 @@ export const SPECIAL_GOOD_ROLES: Role[] = ['merlin', 'percival'];
 export const SPECIAL_EVIL_ROLES: Role[] = ['assassin', 'morgana', 'mordred', 'oberon'];
 
 // ── Player ─────────────────────────────────────────────
+/**
+ * A persona only changes voice, preference and risk appetite. It is public
+ * table flavour and must never grant role visibility or extra facts.
+ */
+export interface Persona {
+  id: string;
+  name: string;
+  /** Traditional-Chinese speaking style hint. */
+  speech: string;
+  /** 0 = passive, 1 = reckless. */
+  boldness: number;
+  /** 0 = impulsive, 1 = guarded. */
+  caution: number;
+}
+
 export interface Player {
   id: number;        // 0-indexed
   name: string;
   role: Role;
   side: Side;
   isAI: boolean;
+  /** Public table persona; optional so engine fixtures stay valid. */
+  persona?: Persona;
   /** IDs of players this player can "see" during the night phase */
   visibleTo: number[];
   /** Optional label hint for ambiguous visibility (e.g. Percival sees "Merlin?" ) */

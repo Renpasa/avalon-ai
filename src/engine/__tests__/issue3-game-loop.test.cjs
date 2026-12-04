@@ -40,12 +40,14 @@ function mission(f, success) {
   assert.equal(state.phase, 'proposing');
   const size = sizes[state.round];
   const team = success ? [0, 1, 2].slice(0, size) : [3, 0, 1].slice(0, size);
-  const cards = team.map(id => !success && id === 3 ? 'fail' : 'success');
-  const proposed = proposeTeam(state, team, players);
+  const submissions = Object.fromEntries(
+    team.map(id => [id, !success && id === 3 ? 'fail' : 'success'])
+  );
+  const proposed = proposeTeam(state, team, players, state.leaderIndex);
   assert.equal(proposed.phase, 'voting');
   const approved = submitVotes(proposed, allVotes(true), config, players);
   assert.equal(approved.phase, 'mission');
-  f.state = executeMission(approved, cards, config, players);
+  f.state = executeMission(approved, submissions, config, players);
   return f.state;
 }
 function threeSuccesses(f) {
@@ -76,7 +78,7 @@ for (const [target, winner, label] of [[0, 'evil', 'Merlin'], [1, 'good', 'non-M
     const pending = threeSuccesses(f);
     // Assert this prerequisite even for the miss: a premature Good win is NOT a pass.
     assertAssassination(pending);
-    const final = resolveAssassination(pending, target, f.players);
+    const final = resolveAssassination(pending, target, f.players, 3);
     assert.equal(final.phase, 'finished');
     assert.equal(final.winner, winner);
     assert.equal(final.goodWins, 3);
@@ -106,7 +108,7 @@ test('AC3: three failed missions finish with Evil even with Assassin', () => {
 test('AC3: fifth consecutive rejected proposal finishes with Evil, not earlier', () => {
   const f = fixture();
   for (let i = 1; i <= 5; i++) {
-    const proposed = proposeTeam(f.state, [0, 1], f.players);
+    const proposed = proposeTeam(f.state, [0, 1], f.players, f.state.leaderIndex);
     assert.equal(proposed.phase, 'voting');
     f.state = submitVotes(proposed, allVotes(false), f.config, f.players);
     assert.equal(f.state.rejectCount, i);

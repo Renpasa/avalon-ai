@@ -40,11 +40,11 @@ async function withEngine(fn) {
 }
 
 function playGoodMission(state, team, config, players, executeMission, proposeTeam, submitVotes) {
-  const proposed = proposeTeam(state, team, players);
+  const proposed = proposeTeam(state, team, players, state.leaderIndex);
   assert.equal(proposed.phase, 'voting');
   const approved = submitVotes(proposed, allVotes, config, players);
   assert.equal(approved.phase, 'mission');
-  return executeMission(approved, team.map(() => 'success'), config, players);
+  return executeMission(approved, Object.fromEntries(team.map((id) => [id, 'success'])), config, players);
 }
 
 test('third Good success with Lake enabled opens assassination instead of finishing', async () => {
@@ -75,7 +75,7 @@ test('third Good success with Lake enabled opens assassination instead of finish
     assert.equal(state.winner, null);
     assert.equal(state.phase, 'assassination');
 
-    const finished = resolveAssassination(state, 0, players);
+    const finished = resolveAssassination(state, 0, players, 3);
     assert.equal(finished.phase, 'finished');
     assert.equal(finished.winner, 'evil');
   });
