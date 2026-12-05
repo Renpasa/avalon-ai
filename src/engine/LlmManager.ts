@@ -199,12 +199,9 @@ function claimAcknowledgement(
   if (context.seatId === claim.targetId) {
     return ` 你${verb}我，但我不會因此改變對自己的判斷。`;
   }
-  const score = context.trust.find((entry) => entry.id === claim.targetId)?.score ?? 0.5;
-  if (score <= 0 || score >= 1) {
-    return ` 你${verb} ${targetName}，但我對此已有確定判斷，公開表態不會改變它。`;
-  }
-  const direction = claim.kind === 'accuse' ? '下調' : '上調';
-  return ` 你${verb} ${targetName}，我因此把對 ${targetName} 的公開信任${direction}了一點。`;
+  // One neutral sentence for every ordinary or legally locked belief: the
+  // public reply must never reveal private certainty or a Lake fact.
+  return ` 你${verb} ${targetName}，我收到了，會把它納入公開判斷。`;
 }
 
 /**

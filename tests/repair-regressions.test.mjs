@@ -469,3 +469,40 @@ test('R5 ten-seat setup keeps distinct personas without changing role visibility
     ['bulwark', 'ember', 'veil', 'lynx', 'abbot']
   );
 });
+
+// ── Defect 6: repeated public claims must stay reversible ──
+
+test('R6 repeated claims stay inside the open interval and remain reversible', () => {
+  const players = makePlayers();
+  let state = makeState();
+
+  for (let index = 0; index < 100; index += 1) {
+    state = engine.recordPublicClaim(
+      state,
+      { kind: 'accuse', actorId: 0, targetId: 3 },
+      players
+    );
+  }
+
+  const accused = state.trustMatrix[2][3];
+  assert.ok(accused > 0, 'accusations must never create exact zero belief');
+  assert.ok(accused < 0.05, 'accusations must still approach zero');
+  assert.equal(state.trustMatrix[2][3], state.trustMatrix[4][3]);
+
+  state = engine.recordPublicClaim(state, { kind: 'defend', actorId: 1, targetId: 3 }, players);
+  assert.ok(state.trustMatrix[2][3] > accused, 'a defense must reverse the accusation');
+
+  for (let index = 0; index < 100; index += 1) {
+    state = engine.recordPublicClaim(
+      state,
+      { kind: 'defend', actorId: 0, targetId: 3 },
+      players
+    );
+  }
+  const defended = state.trustMatrix[2][3];
+  assert.ok(defended < 1, 'defenses must never create exact one belief');
+  assert.ok(defended > 0.95, 'defenses must still approach one');
+
+  state = engine.recordPublicClaim(state, { kind: 'accuse', actorId: 1, targetId: 3 }, players);
+  assert.ok(state.trustMatrix[2][3] < defended, 'an accusation must reverse the defense');
+});

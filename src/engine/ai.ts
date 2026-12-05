@@ -134,7 +134,9 @@ export function applyPublicClaimToTrustMatrix(
 
     const delta = publicClaimWeight(viewer.id, players);
     const next = claim.kind === 'accuse' ? current - delta : current + delta;
-    newMatrix[viewer.id][claim.targetId] = Math.min(1, Math.max(0, next));
+    // Exact 0 and 1 are reserved for authorized legal knowledge. Public
+    // belief is probabilistic and always stays inside the open interval.
+    newMatrix[viewer.id][claim.targetId] = Math.min(0.99, Math.max(0.01, next));
   }
 
   return newMatrix;
