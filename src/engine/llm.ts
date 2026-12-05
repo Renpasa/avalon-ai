@@ -120,6 +120,17 @@ export function buildSeatPrompt(context: SeatContext, action: LlmAction): string
         .join('\n')
     : '（尚無對話）';
 
+  const publicClaimLines = snapshot.publicClaims.length
+    ? snapshot.publicClaims
+        .map((claim) => {
+          const actor = context.public.players.find((p) => p.id === claim.actorId)?.name ?? `玩家 ${claim.actorId}`;
+          const target = context.public.players.find((p) => p.id === claim.targetId)?.name ?? `玩家 ${claim.targetId}`;
+          const verb = claim.kind === 'accuse' ? '公開指控' : '公開辯護';
+          return `- 第 ${claim.round + 1} 回合：${actor} ${verb} ${target}（公開表態，不是已證實事實）`;
+        })
+        .join('\n')
+    : '（尚無公開指控或辯護）';
+
   return `
 You are playing the social deduction game Avalon as ONE seat.
 You only receive your own hidden information plus the public table. You do not know any other seat's role, side, private facts or memory, and you must not assume them.
@@ -151,6 +162,9 @@ Current Team: [${snapshot.proposedTeam
     .join(', ')}]
 Mission Results: ${snapshot.missionResults.join(', ')}
 Lake Holder: ${snapshot.lakeHolder ?? 'disabled'}; Inspected: [${snapshot.lakeHistory.join(', ')}]
+
+PUBLIC CLAIMS (table statements, not confirmed facts):
+${publicClaimLines}
 
 PUBLIC LOG:
 ${history || '（尚無）'}

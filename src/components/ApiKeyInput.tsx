@@ -1,21 +1,13 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { Eye, EyeOff, Key, Check } from 'lucide-react';
 
 const STORAGE_KEY = 'avalon_gemini_api_key';
 
 export default function ApiKeyInput() {
-  const [key, setKey] = useState('');
+  const [key, setKey] = useState(() => sessionStorage.getItem(STORAGE_KEY) ?? '');
   const [masked, setMasked] = useState(true);
-  const [saved, setSaved] = useState(false);
+  const [saved, setSaved] = useState(() => sessionStorage.getItem(STORAGE_KEY) !== null);
   const [useMock, setUseMock] = useState(() => sessionStorage.getItem('USE_MOCK_LLM') === 'true');
-
-  useEffect(() => {
-    const stored = sessionStorage.getItem(STORAGE_KEY);
-    if (stored) {
-      setKey(stored);
-      setSaved(true);
-    }
-  }, []);
 
   const handleSave = () => {
     if (!key.trim()) return;

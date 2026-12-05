@@ -21,6 +21,21 @@ export interface ChatMessage {
   timestamp: number;
 }
 
+export type PublicClaimKind = 'accuse' | 'defend';
+
+/**
+ * A structured public accusation or defense. It is public by construction:
+ * it may only reference table names, never roles, sides or private facts.
+ */
+export interface PublicClaim {
+  readonly id: string;
+  readonly round: number;
+  readonly actorId: number;
+  readonly kind: PublicClaimKind;
+  readonly targetId: number;
+  readonly text: string;
+}
+
 export interface GameState {
   /** Opaque identity for one match. Secret ballots/missions never cross it. */
   matchId: string;
@@ -58,6 +73,10 @@ export interface GameState {
 
   // Milestone 4: Chat Integration
   chatHistory: ChatMessage[];
+
+  // Goal #202 Sprint 02: structured public accusations/defenses. Append-only
+  // public table events used by AI trust heuristics; never private knowledge.
+  publicClaims?: PublicClaim[];
 
   // Goal #202: seat-private knowledge. Keyed by seat id, never rendered to
   // other seats and reset by createInitialGameState for every new match.
@@ -103,6 +122,7 @@ export interface PublicSnapshot {
   readonly winner: Side | null;
   readonly history: readonly GameActionEvent[];
   readonly chat: readonly { readonly senderId: number | 'system'; readonly text: string }[];
+  readonly publicClaims: readonly PublicClaim[];
   readonly players: readonly PublicPlayer[];
 }
 

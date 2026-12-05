@@ -3,6 +3,7 @@ import type {
   GameActionEvent,
   GameState,
   PrivateFact,
+  PublicClaim,
   PublicPlayer,
   PublicSnapshot,
   SeatContext,
@@ -80,6 +81,11 @@ export function createPublicSnapshot(state: GameState, players: Player[]): Publi
       state.chatHistory.slice(-8).map((message) =>
         Object.freeze({ senderId: message.senderId, text: message.text })
       )
+    ),
+    publicClaims: Object.freeze(
+      (state.publicClaims ?? [])
+        .slice(-8)
+        .map((claim) => Object.freeze({ ...claim }) as PublicClaim)
     ),
     players: Object.freeze(publicPlayers),
   };

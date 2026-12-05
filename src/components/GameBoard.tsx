@@ -6,6 +6,7 @@ import { MISSION_SIZES } from '../types/game';
 import {
   createInitialGameState,
   proposeTeam,
+  recordPublicClaim,
   resolveAssassination,
 } from '../engine/gameLoop';
 import {
@@ -41,6 +42,7 @@ interface Props {
 }
 
 let chatSequence = 0;
+const RECAP_LOG_LINES = 8;
 
 function makeChat(senderId: number | 'system', text: string): ChatMessage {
   chatSequence += 1;
@@ -67,11 +69,17 @@ export default function GameBoard({ players, config, onRestart }: Props) {
   const [modeHistory, setModeHistory] = useState<LlmMode[]>([]);
   const [pendingVotes, setPendingVotes] = useState<Record<number, boolean>>({});
   const [pendingCards, setPendingCards] = useState<Record<number, 'success' | 'fail'>>({});
+  // Public endgame fact: the assassination target and whether it hit Merlin.
+  const [assassination, setAssassination] = useState<{
+    assassinId: number;
+    targetId: number;
+    hit: boolean;
+  } | null>(null);
 
   // A later live success must never relabel an earlier fallback as live.
   const aiMode = summarizeModes(modeHistory) ?? llmManager.mode;
 
-  const phaseKey = `${state.round}:${state.phase}:${state.leaderIndex}`;
+  const phaseKey = `${state.round}:${state.phase}:${state.leaderIndex}:${state.publicClaims?.length ?? 0}`;
   const snapshotRef = useRef<{ key: string; snapshot: PublicSnapshot } | null>(null);
   if (!snapshotRef.current || snapshotRef.current.key !== phaseKey) {
     snapshotRef.current = { key: phaseKey, snapshot: createPublicSnapshot(state, players) };
@@ -337,6 +345,7 @@ export default function GameBoard({ players, config, onRestart }: Props) {
 
           const next = resolveAssassination(state, target, players, assassin.id);
           const targetName = players.find((p) => p.id === target)?.name;
+          setAssassination({ assassinId: assassin.id, targetId: target, hit: next.winner === 'evil' });
           log(`${assassin.name} (刺客) 選擇刺殺了 ${targetName}！`);
           setModeHistory((prev) => appendModes(prev, [mode]));
           setIsLLMThinking('');
@@ -389,6 +398,31 @@ export default function GameBoard({ players, config, onRestart }: Props) {
     setPendingCards((prev) => ({ ...prev, [config.humanPlayerIndex]: card }));
   };
 
+  const handleRecordClaim = (kind: 'accuse' | 'defend', targetId: number) => {
+    if (state.phase === 'finished') return;
+    const targetName = players.find((p) => p.id === targetId)?.name ?? `玩家 ${targetId}`;
+    try {
+      const next = recordPublicClaim(
+        state,
+        { kind, actorId: config.humanPlayerIndex, targetId },
+        players
+      );
+      const claim = next.publicClaims?.[(next.publicClaims?.length ?? 0) - 1];
+      if (!claim) return;
+      dispatch((s) => ({
+        publicClaims: next.publicClaims,
+        trustMatrix: next.trustMatrix,
+        chatHistory: [...s.chatHistory, makeChat(config.humanPlayerIndex, claim.text)],
+      }));
+      log(
+        `你公開${kind === 'accuse' ? '指控' : '辯護'} ${targetName}；AI 的公開信任啟發式已更新（結構化表態，非自由文字理解）。`
+      );
+    } catch (e) {
+      console.error('[GameBoard] Illegal public claim', e);
+      log('這項公開表態不合法，未記錄。');
+    }
+  };
+
   const handleLakeInspect = (targetId: number) => {
     if (targetId === -1) {
       completeLakeInspect();
@@ -410,6 +444,10 @@ export default function GameBoard({ players, config, onRestart }: Props) {
   };
 
   if (state.phase === 'finished') {
+    const recentLog = gameLog.slice(-RECAP_LOG_LINES);
+    const nameOf = (id: number) => players.find((p) => p.id === id)?.name ?? `玩家 ${id}`;
+    const hasAssassin = players.some((p) => p.role === 'assassin');
+
     return (
       <div className="h-screen flex flex-col bg-zinc-950 text-slate-200 overflow-hidden font-serif">
         <div className="flex-1 flex overflow-hidden">
@@ -445,6 +483,88 @@ export default function GameBoard({ players, config, onRestart }: Props) {
               </div>
             </div>
 
+            <div className="w-full max-w-4xl mx-auto space-y-3 text-left">
+              <h3 className="text-center text-[10px] font-black text-slate-600 uppercase tracking-[0.4em]">
+                MATCH RECAP · 對局回顧
+              </h3>
+              <p className={`text-center text-xs font-black tracking-widest ${state.winner === 'good' ? 'text-blue-400' : 'text-red-500'}`}>
+                勝利方：{state.winner === 'good' ? '正義 GOOD' : '邪惡 EVIL'}
+              </p>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-4 space-y-2">
+                  <p className="text-[9px] font-black text-slate-500 uppercase tracking-widest">任務結果</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {state.missionResults.map((result, index) => (
+                      <span
+                        key={index}
+                        className={`px-2 py-1 rounded-md border text-[10px] font-black ${
+                          result === 'success'
+                            ? 'border-blue-500/30 bg-blue-500/10 text-blue-400'
+                            : result === 'fail'
+                              ? 'border-red-500/30 bg-red-500/10 text-red-400'
+                              : 'border-zinc-700 bg-zinc-800/40 text-slate-600'
+                        }`}
+                      >
+                        {index + 1}
+                        {result === 'success' ? ' 成功' : result === 'fail' ? ' 失敗' : ' —'}
+                      </span>
+                    ))}
+                  </div>
+                  <p className="text-[10px] text-slate-400">
+                    正義 {state.goodWins} 勝場 · 邪惡 {state.evilWins} 勝場
+                  </p>
+                </div>
+
+                <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-4 space-y-1">
+                  <p className="text-[9px] font-black text-slate-500 uppercase tracking-widest">最終否決計數</p>
+                  <p className="text-2xl font-black text-amber-400">{state.rejectCount}</p>
+                  <p className="text-[10px] text-slate-500">遊戲結束時的連續否決計數</p>
+                </div>
+
+                <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-4 space-y-1">
+                  <p className="text-[9px] font-black text-slate-500 uppercase tracking-widest">刺殺結果</p>
+                  {assassination ? (
+                    <>
+                      <p className="text-sm font-black text-red-400">
+                        {nameOf(assassination.assassinId)} → {nameOf(assassination.targetId)}
+                      </p>
+                      <p className="text-[10px] text-slate-400">
+                        {assassination.hit ? '命中梅林，邪惡逆轉獲勝。' : '未命中梅林，正義守住勝利。'}
+                      </p>
+                    </>
+                  ) : (
+                    <p className="text-[10px] text-slate-500">
+                      {!hasAssassin
+                        ? '本局沒有刺客，無刺殺階段。'
+                        : state.goodWins === 3
+                          ? '本局未記錄刺殺結果。'
+                          : '本局未進入刺殺階段。'}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-zinc-800 bg-black/40 p-4 space-y-2">
+                <p className="text-[9px] font-black text-slate-500 uppercase tracking-widest">
+                  最後 {RECAP_LOG_LINES} 則公開紀錄
+                </p>
+                {recentLog.length > 0 ? (
+                  <ol className="space-y-1 text-[10px] font-mono text-stone-400">
+                    {recentLog.map((line, index) => (
+                      <li key={`${gameLog.length - recentLog.length + index}`} className="flex gap-2">
+                        <span className="shrink-0 text-amber-900">
+                          #{(gameLog.length - recentLog.length + index + 1).toString().padStart(3, '0')}
+                        </span>
+                        <span className="leading-tight text-stone-300">{line}</span>
+                      </li>
+                    ))}
+                  </ol>
+                ) : (
+                  <p className="text-[10px] text-slate-600">尚無公開紀錄。</p>
+                )}
+              </div>
+            </div>
+
             <button onClick={onRestart} className="btn-primary !px-16 !py-4">
               PLAY AGAIN
             </button>
@@ -456,6 +576,21 @@ export default function GameBoard({ players, config, onRestart }: Props) {
       </div>
     );
   }
+
+  const handleAssassinate = (targetId: number) => {
+    if (state.phase !== 'assassination') return;
+    const assassin = players.find((p) => p.role === 'assassin');
+    if (!assassin || assassin.id !== config.humanPlayerIndex) return;
+    try {
+      const next = resolveAssassination(state, targetId, players, assassin.id);
+      const targetName = players.find((p) => p.id === targetId)?.name;
+      setAssassination({ assassinId: assassin.id, targetId, hit: next.winner === 'evil' });
+      log(`${assassin.name} (刺客) 選擇刺殺了 ${targetName}！`);
+      dispatch(next);
+    } catch (e) {
+      console.error('[GameBoard] Illegal human assassination', e);
+    }
+  };
 
   return (
     <div className="h-screen flex flex-col bg-zinc-950 text-slate-200 overflow-hidden font-serif">
@@ -538,10 +673,10 @@ export default function GameBoard({ players, config, onRestart }: Props) {
           {/* Action Area (Top) */}
           <div className="flex-none p-4 border-b border-zinc-800/50 min-h-[160px] flex items-center justify-center bg-zinc-950/40">
             {state.phase === 'proposing' && (
-              <ProposalPanel leader={players[state.leaderIndex]} isHumanLeader={state.leaderIndex === config.humanPlayerIndex} requiredSize={MISSION_SIZES[config.playerCount]?.[state.round] || 0} currentTeam={state.proposedTeam} onSubmit={handleProposeTeam} />
+              <ProposalPanel key={`propose-${state.round}-${state.leaderIndex}-${state.rejectCount}`} leader={players[state.leaderIndex]} isHumanLeader={state.leaderIndex === config.humanPlayerIndex} requiredSize={MISSION_SIZES[config.playerCount]?.[state.round] || 0} currentTeam={state.proposedTeam} onSubmit={handleProposeTeam} />
             )}
             {state.phase === 'voting' && (
-              <VotingPanel players={players} humanId={config.humanPlayerIndex} proposedTeam={state.proposedTeam} votes={pendingVotes} onSubmitVote={handleVote} />
+              <VotingPanel key={`vote-${state.round}-${state.leaderIndex}-${state.rejectCount}`} players={players} humanId={config.humanPlayerIndex} proposedTeam={state.proposedTeam} votes={pendingVotes} onSubmitVote={handleVote} />
             )}
             {state.phase === 'mission' && state.proposedTeam.includes(config.humanPlayerIndex) && (
               <MissionPanel player={players[config.humanPlayerIndex]} onPlayCard={handlePlayCard} missionCardsPlayed={Object.keys(pendingCards).length} totalRequired={state.proposedTeam.length} />
@@ -567,19 +702,21 @@ export default function GameBoard({ players, config, onRestart }: Props) {
                 assassin={players.find((p) => p.role === 'assassin')!}
                 isHuman={players.find((p) => p.role === 'assassin')?.id === config.humanPlayerIndex}
                 players={players}
-                onSubmit={(tid) =>
-                  dispatch((s) => {
-                    const assassin = players.find((p) => p.role === 'assassin');
-                    return assassin ? resolveAssassination(s, tid, players, assassin.id) : s;
-                  })
-                }
+                onSubmit={handleAssassinate}
               />
             )}
           </div>
 
           {/* Chat Area (Bottom) */}
           <div className="flex-1 overflow-hidden">
-            <ChatPanel messages={state.chatHistory} players={players} humanId={config.humanPlayerIndex} onSendMessage={(text) => pushChat(config.humanPlayerIndex, text)} disabled={!!isLLMThinking || state.phase === 'lake'} />
+            <ChatPanel
+              messages={state.chatHistory}
+              players={players}
+              humanId={config.humanPlayerIndex}
+              onSendMessage={(text) => pushChat(config.humanPlayerIndex, text)}
+              onRecordClaim={handleRecordClaim}
+              disabled={!!isLLMThinking || state.phase === 'lake'}
+            />
           </div>
         </div>
       </div>
