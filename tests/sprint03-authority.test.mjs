@@ -387,6 +387,47 @@ test('reconnect returns the same seat; another room token is rejected', async ()
   assert.equal(reconnected.private.role, first.private.role);
 });
 
+test('two human seats confirm back-to-back with one pre-confirm revision without double-advance', async () => {
+  const store = fastStore();
+  const host = await store.createRoom({ name: 'Reveal-Host' });
+  const guest = await store.joinRoom(host.joinCode, { name: 'Reveal-Guest' });
+  await store.setReady(host.roomId, 0, host.token, true);
+  await store.setReady(host.roomId, guest.seatId, guest.token, true);
+
+  const started = await store.startRoom(host.roomId, 0, host.token);
+  assert.equal(started.phase, 'reveal');
+  const preConfirmRevision = started.revision;
+
+  const first = await store.act(host.roomId, {
+    seat: 0,
+    token: host.token,
+    actionId: 'reveal-confirm-host',
+    type: 'confirm-role',
+    payload: {},
+    expectedRevision: preConfirmRevision,
+  });
+  assert.equal(first.phase, 'reveal');
+  assert.equal(first.public.history.length, 0, 'AI must not act before everyone confirms');
+
+  const second = await store.act(host.roomId, {
+    seat: guest.seatId,
+    token: guest.token,
+    actionId: 'reveal-confirm-guest',
+    type: 'confirm-role',
+    payload: {},
+    expectedRevision: preConfirmRevision,
+  });
+  assert.equal(second.phase, 'playing');
+  assert.equal(
+    second.seats.filter((seat) => seat.kind === 'human').every((seat) => seat.confirmed),
+    true
+  );
+  assert.ok(
+    second.public.history.filter((event) => event.type === 'propose').length <= 1,
+    'confirmation must advance AI at most once'
+  );
+});
+
 test('replay creates a new match id and clears private state', async () => {
   const store = fastStore();
   const ctx = await createHumanRoom(store);

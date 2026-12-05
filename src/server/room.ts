@@ -980,14 +980,22 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
         }
         return inFlight.promise;
       }
-      if (input.type !== 'note' && typeof input.expectedRevision !== 'number') {
+      // Reveal confirmation is seat-local and idempotent: another seat may
+      // confirm while this seat still holds the pre-reveal revision.
+      const revisionFree =
+        input.type === 'note' || input.type === 'confirm-role' || input.type === 'confirmRole';
+      if (!revisionFree && typeof input.expectedRevision !== 'number') {
         throw new RoomError(
           409,
           'STALE_REVISION',
           'An expected revision is required; refresh your snapshot'
         );
       }
-      if (typeof input.expectedRevision === 'number' && input.expectedRevision !== room.revision) {
+      if (
+        !revisionFree &&
+        typeof input.expectedRevision === 'number' &&
+        input.expectedRevision !== room.revision
+      ) {
         throw new RoomError(409, 'STALE_REVISION', 'The room moved on; refresh your snapshot');
       }
 
