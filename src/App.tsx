@@ -5,8 +5,9 @@ import ApiKeyInput from './components/ApiKeyInput';
 import SetupScreen from './components/SetupScreen';
 import RoleReveal from './components/RoleReveal';
 import GameBoard from './components/GameBoard';
+import MultiplayerApp from './multiplayer/MultiplayerApp';
 
-type Phase = 'setup' | 'reveal' | 'game';
+type Phase = 'setup' | 'reveal' | 'game' | 'friends';
 
 function App() {
   const [phase, setPhase] = useState<Phase>('setup');
@@ -44,7 +45,11 @@ function App() {
       <main className="relative z-10 mx-auto max-w-7xl px-4 py-10 min-h-screen flex flex-col items-center">
         {/* content wrapper */}
         <div className="w-full">
-          {phase === 'setup' && <SetupScreen onStart={handleStart} />}
+          {phase === 'setup' && (
+            <SetupScreen onStart={handleStart} onOpenFriends={() => setPhase('friends')} />
+          )}
+
+          {phase === 'friends' && <MultiplayerApp onExit={() => setPhase('setup')} />}
 
           {phase === 'reveal' && config && (
             <RoleReveal

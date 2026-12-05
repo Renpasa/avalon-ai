@@ -13,9 +13,10 @@ import { Users, Shield, Skull, Sparkles, Crown, Swords, Ghost, Check, X } from '
 
 interface Props {
   onStart: (config: GameConfig) => void;
+  onOpenFriends: () => void;
 }
 
-export default function SetupScreen({ onStart }: Props) {
+export default function SetupScreen({ onStart, onOpenFriends }: Props) {
   const [playerCount, setPlayerCount] = useState(5);
   const [selectedRoles, setSelectedRoles] = useState<Role[]>(['merlin', 'assassin']);
   const [humanIndex, setHumanIndex] = useState(0);
@@ -76,6 +77,16 @@ export default function SetupScreen({ onStart }: Props) {
           </span>
         </h1>
         <div className="h-1 w-24 bg-gradient-to-r from-transparent via-[#8b0000] to-transparent mx-auto opacity-70" />
+        <div>
+          <button
+            type="button"
+            data-testid="friends-entry"
+            onClick={onOpenFriends}
+            className="btn-secondary text-sm"
+          >
+            Friends Room · 朋友房間
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-8 items-start">
