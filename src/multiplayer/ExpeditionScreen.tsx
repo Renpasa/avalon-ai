@@ -314,6 +314,18 @@ export default function ExpeditionScreen({ snapshot, busy, status, onAction }: P
               <Target size={12} aria-hidden="true" />
               目標：抵達 ({view.objective.x}, {view.objective.y}) 並互動
             </p>
+            {view.ambush ? (
+              <p data-testid="friends-expedition-ambush" className="mt-1 text-xs font-bold text-red-300">
+                埋伏：有守衛
+              </p>
+            ) : (
+              <p
+                data-testid="friends-expedition-no-ambush"
+                className="mt-1 text-xs font-bold text-emerald-300"
+              >
+                無埋伏：只有目標，沒有守衛或強制戰鬥
+              </p>
+            )}
           </div>
           <div className="flex flex-wrap items-center gap-3 text-sm">
             <span data-testid="friends-expedition-hp" className="font-bold text-emerald-300">
@@ -354,8 +366,9 @@ export default function ExpeditionScreen({ snapshot, busy, status, onAction }: P
             )}
           </div>
           <p className="text-xs text-stone-500">
-            守衛 HP {view.guardian.hp}/{view.guardian.maxHp}；距離 2 格內的隊員每回合會被攻擊
-            1 點。攻擊後需等待一回合才能再次攻擊。
+            {view.ambush
+              ? `守衛 HP ${view.guardian.hp}/${view.guardian.maxHp}；距離 2 格內的隊員每回合會被攻擊 1 點。攻擊後需等待一回合才能再次攻擊。`
+              : '無埋伏：沒有守衛、守衛攻擊或守衛提示；完成目標即可。'}
           </p>
         </div>
 
@@ -420,15 +433,17 @@ export default function ExpeditionScreen({ snapshot, busy, status, onAction }: P
                   <span />
                 </div>
 
-                <button
-                  type="button"
-                  data-testid="friends-expedition-attack-guardian"
-                  disabled={busy || !view.canAttackGuardian}
-                  onClick={() => onAction('expedition', { action: 'attack', target: 'guardian' })}
-                  className="btn-secondary w-full"
-                >
-                  <Swords size={14} className="mr-1 inline" aria-hidden="true" /> 攻擊守衛
-                </button>
+                {view.ambush && (
+                  <button
+                    type="button"
+                    data-testid="friends-expedition-attack-guardian"
+                    disabled={busy || !view.canAttackGuardian}
+                    onClick={() => onAction('expedition', { action: 'attack', target: 'guardian' })}
+                    className="btn-secondary w-full"
+                  >
+                    <Swords size={14} className="mr-1 inline" aria-hidden="true" /> 攻擊守衛
+                  </button>
+                )}
 
                 {(view.canInteractObjective || view.canInteractGuardian) && (
                   <button
@@ -455,7 +470,7 @@ export default function ExpeditionScreen({ snapshot, busy, status, onAction }: P
                 )}
 
                 {view.canAttackTeammate &&
-                  view.adjacentTeammateIds.map((seatId) => (
+                  view.attackableTeammateIds.map((seatId) => (
                     <button
                       key={seatId}
                       type="button"
@@ -464,7 +479,9 @@ export default function ExpeditionScreen({ snapshot, busy, status, onAction }: P
                       onClick={() => onAction('expedition', { action: 'attack', target: seatId })}
                       className="btn-secondary w-full text-red-300"
                     >
-                      攻擊 {nameOf(snapshot, seatId)}
+                      {snapshot.private.side === 'good'
+                        ? `反擊 ${nameOf(snapshot, seatId)}（目擊敵對行為）`
+                        : `攻擊 ${nameOf(snapshot, seatId)}`}
                     </button>
                   ))}
               </>

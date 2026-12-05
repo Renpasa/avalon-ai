@@ -150,6 +150,7 @@ export interface ExpeditionView {
   team: number[];
   grid: { width: number; height: number };
   objective: { x: number; y: number };
+  ambush: boolean;
   guardian: { x: number; y: number; hp: number; maxHp: number };
   participants: ExpeditionParticipantView[];
   events: ExpeditionEventView[];
@@ -158,6 +159,8 @@ export interface ExpeditionView {
   canAttackGuardian: boolean;
   canAttackTeammate: boolean;
   adjacentTeammateIds: number[];
+  attackableTeammateIds: number[];
+  hostileSeatIds: number[];
   canInteractObjective: boolean;
   canInteractGuardian: boolean;
   canWait: boolean;

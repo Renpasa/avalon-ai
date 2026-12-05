@@ -97,6 +97,16 @@ async function requiredTeam(ctx) {
   const leader = view.public.leaderIndex;
   const required = view.permittedActions.requiredTeamSize;
   const team = Array.from({ length: required }, (_, index) => (leader + index) % 5);
+  // Guardian/injury fixtures need an evil-present approved team. Read only
+  // each seat's own private side and put one evil seat on the team.
+  const evilSeats = [];
+  for (const member of ctx.members) {
+    const memberView = await snap(ctx, member.seatId);
+    if (memberView.private.side === 'evil') evilSeats.push(member.seatId);
+  }
+  if (evilSeats.length > 0 && !team.some((seatId) => evilSeats.includes(seatId))) {
+    team[team.length - 1] = evilSeats[0];
+  }
   return { leader, required, team };
 }
 
@@ -445,7 +455,7 @@ test('range, cooldown, turn, duplicate and wrong-actor actions are rejected serv
   );
 
   // Cooldown: reach the guardian, attack, then attack again in the same turn.
-  let cooldown = expedition.createExpedition('cooldown-match', 0, [0], () => 'good');
+  let cooldown = expedition.createExpedition('cooldown-match', 0, [0], () => 'evil');
   cooldown = expAction(cooldown, 0, 'move', { x: 1, y: 1 });
   cooldown = expAction(cooldown, 0, 'move', { x: 2, y: 1 });
   cooldown = expAction(cooldown, 0, 'move', { x: 3, y: 1 });
@@ -531,7 +541,7 @@ test('guardian hazard and evil betrayal fail without a fake good fail card', () 
   const goodPlayers = makePlayers(['good', 'good', 'good', 'good', 'good']);
 
   // Guardian hazard downs a solo seat.
-  let hazard = expedition.createExpedition('hazard-match', 0, [0], () => 'good');
+  let hazard = expedition.createExpedition('hazard-match', 0, [0], () => 'evil');
   hazard = expAction(hazard, 0, 'move', { x: 1, y: 1 });
   hazard = expAction(hazard, 0, 'move', { x: 2, y: 1 });
   hazard = expAction(hazard, 0, 'move', { x: 2, y: 2 });

@@ -94,6 +94,8 @@ export interface ExpeditionState {
   readonly status: ExpeditionStatus;
   readonly reason: ExpeditionEndReason | null;
   readonly participants: Readonly<Record<number, ExpeditionParticipant>>;
+  /** True iff the approved team contains at least one evil seat. */
+  readonly ambush: boolean;
   readonly guardian: ExpeditionGuardian;
   readonly objective: ExpeditionCell;
   readonly events: readonly ExpeditionEvent[];
@@ -164,6 +166,7 @@ export interface ExpeditionView {
   readonly team: readonly number[];
   readonly grid: { readonly width: number; readonly height: number };
   readonly objective: ExpeditionCell;
+  readonly ambush: boolean;
   readonly guardian: { readonly x: number; readonly y: number; readonly hp: number; readonly maxHp: number };
   readonly participants: readonly ExpeditionParticipantView[];
   readonly events: readonly ExpeditionEventView[];
@@ -172,6 +175,10 @@ export interface ExpeditionView {
   readonly canAttackGuardian: boolean;
   readonly canAttackTeammate: boolean;
   readonly adjacentTeammateIds: readonly number[];
+  /** Teammates this seat may legally attack right now. */
+  readonly attackableTeammateIds: readonly number[];
+  /** Seats that performed a visible teammate attack, by behavior only. */
+  readonly hostileSeatIds: readonly number[];
   readonly canInteractObjective: boolean;
   readonly canInteractGuardian: boolean;
   readonly canWait: boolean;
@@ -212,9 +219,12 @@ export interface ExpeditionAiContext {
   readonly side: Side;
   readonly persona: Persona;
   readonly objective: ExpeditionCell;
+  readonly ambush: boolean;
   readonly guardian: { readonly x: number; readonly y: number; readonly hp: number };
   readonly participants: readonly ExpeditionAiParticipant[];
   readonly legalMoves: readonly ExpeditionCell[];
+  readonly hostileSeatIds: readonly number[];
+  readonly attackableTeammateIds: readonly number[];
 }
 
 export interface ExpeditionDecision {
@@ -297,6 +307,33 @@ function participantView(entry: ExpeditionParticipant): ExpeditionParticipantVie
   };
 }
 
+/**
+ * Behavior evidence, not alignment: every seat that performed a visible
+ * teammate attack. An attack on the guardian or an empty event is ignored.
+ */
+function hostileSeatIdsOf(events: readonly ExpeditionEvent[]): number[] {
+  const hostile = new Set<number>();
+  for (const event of events) {
+    if (
+      event.kind === 'attack' &&
+      event.seatId !== undefined &&
+      typeof event.target === 'number'
+    ) {
+      hostile.add(event.seatId);
+    }
+  }
+  return sortedSeats([...hostile]);
+}
+
+function attackableTeammateIdsFor(
+  self: ExpeditionParticipant,
+  adjacentIds: readonly number[],
+  hostileSeatIds: readonly number[]
+): number[] {
+  if (self.side === 'evil') return [...adjacentIds];
+  return adjacentIds.filter((id) => hostileSeatIds.includes(id));
+}
+
 export function createExpedition(
   matchId: string,
   round: number,
@@ -348,6 +385,8 @@ export function createExpedition(
     });
   });
 
+  const ambush = team.some((seatId) => participants[seatId]?.side === 'evil');
+
   return {
     matchId,
     round,
@@ -357,11 +396,12 @@ export function createExpedition(
     status: 'active',
     reason: null,
     participants,
+    ambush,
     guardian: {
       x: EXPEDITION_GUARDIAN_START.x,
       y: EXPEDITION_GUARDIAN_START.y,
-      hp: EXPEDITION_GUARDIAN_HP,
-      maxHp: EXPEDITION_GUARDIAN_HP,
+      hp: ambush ? EXPEDITION_GUARDIAN_HP : 0,
+      maxHp: ambush ? EXPEDITION_GUARDIAN_HP : 0,
       stagger: 0,
     },
     objective: { x: EXPEDITION_OBJECTIVE.x, y: EXPEDITION_OBJECTIVE.y },
@@ -402,6 +442,12 @@ export function expeditionViewFor(state: ExpeditionState, seatId: number): Exped
   const selfView = participantView(self);
   const canAct = state.status === 'active' && self.hp > 0 && self.ap > 0;
   const teammateIds = adjacentTeammates(state, seatId);
+  const hostileSeatIds = hostileSeatIdsOf(state.events);
+  const attackableTeammateIds = attackableTeammateIdsFor(
+    self,
+    teammateIds,
+    hostileSeatIds
+  );
   return {
     active: state.status === 'active',
     turn: state.turn,
@@ -409,6 +455,7 @@ export function expeditionViewFor(state: ExpeditionState, seatId: number): Exped
     team: [...state.team],
     grid: { width: EXPEDITION_WIDTH, height: EXPEDITION_HEIGHT },
     objective: { x: state.objective.x, y: state.objective.y },
+    ambush: state.ambush,
     guardian: {
       x: state.guardian.x,
       y: state.guardian.y,
@@ -425,8 +472,10 @@ export function expeditionViewFor(state: ExpeditionState, seatId: number): Exped
       state.guardian.hp > 0 &&
       manhattan(self, state.guardian) === 1,
     canAttackTeammate:
-      canAct && self.side === 'evil' && self.cooldown === 0 && teammateIds.length > 0,
+      canAct && self.cooldown === 0 && attackableTeammateIds.length > 0,
     adjacentTeammateIds: teammateIds,
+    attackableTeammateIds,
+    hostileSeatIds,
     canInteractObjective: canAct && self.x === state.objective.x && self.y === state.objective.y,
     canInteractGuardian:
       canAct &&
@@ -798,8 +847,14 @@ export function applyExpeditionAction(
       if (manhattan(actor, target) !== 1) {
         throw new ExpeditionError('RANGE', 'That teammate is out of range');
       }
-      if (actor.side !== 'evil') {
-        throw new ExpeditionError('FORBIDDEN', 'Only an evil seat can attack a teammate');
+      if (
+        actor.side !== 'evil' &&
+        !hostileSeatIdsOf(state.events).includes(targetId)
+      ) {
+        throw new ExpeditionError(
+          'FORBIDDEN',
+          'A good seat may only retaliate against a witnessed hostile teammate'
+        );
       }
       if (actor.cooldown > 0) {
         throw new ExpeditionError('COOLDOWN', 'That seat must wait before attacking again');
@@ -1042,6 +1097,8 @@ export function expeditionAiContext(
 ): ExpeditionAiContext {
   const self = state.participants[seatId];
   if (!self) throw new ExpeditionError('ACTOR', 'That seat is not on the expedition');
+  const hostileSeatIds = hostileSeatIdsOf(state.events);
+  const adjacentIds = adjacentTeammates(state, seatId);
   return {
     matchId: state.matchId,
     round: state.round,
@@ -1050,6 +1107,7 @@ export function expeditionAiContext(
     side: self.side,
     persona: persona ?? personaForSeat(seatId),
     objective: { x: state.objective.x, y: state.objective.y },
+    ambush: state.ambush,
     guardian: {
       x: state.guardian.x,
       y: state.guardian.y,
@@ -1067,6 +1125,8 @@ export function expeditionAiContext(
       };
     }),
     legalMoves: legalMovesFor(state, seatId),
+    hostileSeatIds,
+    attackableTeammateIds: attackableTeammateIdsFor(self, adjacentIds, hostileSeatIds),
   };
 }
 
@@ -1086,17 +1146,14 @@ function defaultExpeditionPolicy(context: ExpeditionAiContext): ExpeditionDecisi
   ) {
     return { action: 'attack', target: 'guardian' };
   }
-  if (context.side === 'evil' && self.cooldown === 0) {
-    const adjacent = context.participants
-      .filter(
-        (entry) =>
-          entry.seatId !== self.seatId &&
-          entry.hp > 0 &&
-          manhattan(self, entry) === 1
-      )
-      .sort((a, b) => a.seatId - b.seatId)[0];
-    if (adjacent && shouldBetray(context, 'attack')) {
-      return { action: 'attack', target: adjacent.seatId };
+  if (context.attackableTeammateIds.length > 0 && self.cooldown === 0) {
+    const target = context.attackableTeammateIds[0];
+    if (context.side !== 'evil') {
+      // Good retaliation is driven only by witnessed hostile behavior.
+      return { action: 'attack', target };
+    }
+    if (shouldBetray(context, 'attack')) {
+      return { action: 'attack', target };
     }
   }
   if (context.legalMoves.length > 0) {

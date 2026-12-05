@@ -5,8 +5,12 @@ import { createServer } from 'vite';
 let vite;
 let room;
 let expedition;
+const originalRandom = Math.random;
 
 before(async () => {
+  // Pin the role shuffle so the evil-present injury fixtures below are
+  // deterministic (seats 2 and 3 are evil for this five-seat composition).
+  Math.random = () => 0.5;
   vite = await createServer({
     server: { middlewareMode: true, hmr: false },
     appType: 'custom',
@@ -17,6 +21,7 @@ before(async () => {
 });
 
 after(async () => {
+  Math.random = originalRandom;
   await vite?.close();
 });
 
@@ -91,6 +96,16 @@ async function requiredTeam(ctx) {
   const leader = view.public.leaderIndex;
   const required = view.permittedActions.requiredTeamSize;
   const team = Array.from({ length: required }, (_, index) => (leader + index) % 5);
+  // Guardian/injury fixtures need an evil-present approved team. Read only
+  // each seat's own private side and put one evil seat on the team.
+  const evilSeats = [];
+  for (const member of ctx.members) {
+    const memberView = await snap(ctx, member.seatId);
+    if (memberView.private.side === 'evil') evilSeats.push(member.seatId);
+  }
+  if (evilSeats.length > 0 && !team.some((seatId) => evilSeats.includes(seatId))) {
+    team[team.length - 1] = evilSeats[0];
+  }
   return { leader, required, team };
 }
 
@@ -234,6 +249,20 @@ async function startRoundExpedition(ctx, outcome) {
   const eligible = [0, 1, 2, 3, 4].filter((seatId) => !injured.includes(seatId));
   assert.equal(eligible.length >= required, true);
   const team = eligible.slice(0, required);
+  if (outcome === 'fail') {
+    // A guardian hazard (and therefore injuries) only exists when the approved
+    // team contains at least one evil seat.
+    const evilSeats = [];
+    for (const member of ctx.members) {
+      const memberView = await snap(ctx, member.seatId);
+      if (memberView.private.side === 'evil') evilSeats.push(member.seatId);
+    }
+    const eligibleEvil = evilSeats.filter((seatId) => team.includes(seatId));
+    if (eligibleEvil.length === 0) {
+      const replacement = evilSeats.find((seatId) => eligible.includes(seatId));
+      if (replacement !== undefined) team[team.length - 1] = replacement;
+    }
+  }
   await act(ctx, view.public.leaderIndex, 'propose', { team });
   await voteAll(ctx, true);
   const started = await snap(ctx, 0);
