@@ -98,6 +98,49 @@ export function applyActionToTrustMatrix(
 }
 
 // ── 3. Behaviors ─────────────────────────────────────────
+/**
+ * How much one public claim moves a viewer's public trust belief. Cautious
+ * personas take an accusation more seriously; bold personas discount it.
+ */
+function publicClaimWeight(viewerId: number, players: Player[]): number {
+  const viewer = players.find((player) => player.id === viewerId);
+  const persona = viewer?.persona ?? personaForSeat(viewerId);
+  const raw = 0.2 + 0.1 * persona.caution - 0.12 * persona.boldness;
+  return Math.min(0.3, Math.max(0.05, raw));
+}
+
+/**
+ * Apply a structured public accusation/defense to public trust beliefs only.
+ * Roles, sides and private facts are never consulted. The actor, the target
+ * and viewers with a locked legal belief (0 or 1) or a confirmed Lake fact do
+ * not move, so legal knowledge cannot be overridden by table talk.
+ */
+export function applyPublicClaimToTrustMatrix(
+  matrix: number[][],
+  claim: { actorId: number; targetId: number; kind: 'accuse' | 'defend' },
+  players: Player[],
+  privateFacts?: Record<number, PrivateFact[]>
+): number[][] {
+  const newMatrix = matrix.map((row) => [...row]);
+
+  for (const viewer of players) {
+    if (viewer.id === claim.actorId || viewer.id === claim.targetId) continue;
+    if (hasConfirmedFact(privateFacts, viewer.id, claim.targetId)) continue;
+
+    const current = newMatrix[viewer.id]?.[claim.targetId];
+    if (current === undefined) continue;
+    // 0 or 1 is legal knowledge (own side vision or a Lake confirmation).
+    if (current <= 0 || current >= 1) continue;
+
+    const delta = publicClaimWeight(viewer.id, players);
+    const next = claim.kind === 'accuse' ? current - delta : current + delta;
+    newMatrix[viewer.id][claim.targetId] = Math.min(1, Math.max(0, next));
+  }
+
+  return newMatrix;
+}
+
+// ── 3. Behaviors ─────────────────────────────────────────
 
 export function aiProposeTeam(state: GameState, leaderId: number, countToPick: number): number[] {
   const viewerTrust = state.trustMatrix?.[leaderId] ?? [];

@@ -8,11 +8,23 @@ interface Props {
   players: Player[];
   humanId: number;
   onSendMessage: (text: string) => void;
+  onRecordClaim?: (kind: 'accuse' | 'defend', targetId: number) => void;
+  claimsDisabled?: boolean;
   disabled?: boolean;
 }
 
-export default function ChatPanel({ messages, players, humanId, onSendMessage, disabled }: Props) {
+export default function ChatPanel({
+  messages,
+  players,
+  humanId,
+  onSendMessage,
+  onRecordClaim,
+  claimsDisabled,
+  disabled,
+}: Props) {
   const [text, setText] = useState('');
+  const claimTargets = players.filter((player) => player.id !== humanId);
+  const [claimTarget, setClaimTarget] = useState<number>(claimTargets[0]?.id ?? -1);
   const bottomRef = useRef<HTMLDivElement>(null);
 
   // Auto-scroll disabled per user request
@@ -114,6 +126,50 @@ export default function ChatPanel({ messages, players, humanId, onSendMessage, d
         )}
         <div ref={bottomRef} />
       </div>
+
+      {onRecordClaim && claimTargets.length > 0 && (
+        <div className="relative z-10 px-5 pt-4 pb-1 bg-zinc-950 border-t-2 border-zinc-800">
+          <div className="flex items-center justify-between mb-2 gap-3">
+            <p className="text-[9px] font-black text-amber-700 uppercase tracking-widest" style={{ fontFamily: "'Cinzel', serif" }}>
+              Structured Public Claim
+            </p>
+            <p className="text-[9px] text-stone-500 text-right leading-tight">
+              結構化公開表態 · 影響 AI 信任啟發式（非自由文字理解）
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <select
+              value={claimTarget}
+              onChange={(e) => setClaimTarget(Number(e.target.value))}
+              disabled={disabled || claimsDisabled}
+              aria-label="公開表態對象"
+              className="h-9 flex-1 bg-zinc-900 border-2 border-zinc-800 px-2 text-xs text-stone-200 focus:outline-none focus:border-amber-700 disabled:opacity-50 rounded-sm"
+            >
+              {claimTargets.map((player) => (
+                <option key={player.id} value={player.id}>
+                  {player.name}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={() => onRecordClaim('accuse', claimTarget)}
+              disabled={disabled || claimsDisabled || claimTarget < 0}
+              className="h-9 px-3 text-[10px] font-black border-2 border-red-900/60 bg-red-950/30 text-red-400 hover:bg-red-900/40 disabled:opacity-40 rounded-sm uppercase tracking-wider"
+            >
+              公開指控
+            </button>
+            <button
+              type="button"
+              onClick={() => onRecordClaim('defend', claimTarget)}
+              disabled={disabled || claimsDisabled || claimTarget < 0}
+              className="h-9 px-3 text-[10px] font-black border-2 border-sky-900/60 bg-sky-950/30 text-sky-400 hover:bg-sky-900/40 disabled:opacity-40 rounded-sm uppercase tracking-wider"
+            >
+              公開辯護
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Input Area */}
       <form onSubmit={handleSubmit} className="relative z-10 p-5 bg-zinc-950 border-t-2 border-zinc-800 shadow-[0_-10px_20px_rgba(0,0,0,0.5)]">

@@ -6,6 +6,7 @@ import { MISSION_SIZES } from '../types/game';
 import {
   createInitialGameState,
   proposeTeam,
+  recordPublicClaim,
   resolveAssassination,
 } from '../engine/gameLoop';
 import {
@@ -78,7 +79,7 @@ export default function GameBoard({ players, config, onRestart }: Props) {
   // A later live success must never relabel an earlier fallback as live.
   const aiMode = summarizeModes(modeHistory) ?? llmManager.mode;
 
-  const phaseKey = `${state.round}:${state.phase}:${state.leaderIndex}`;
+  const phaseKey = `${state.round}:${state.phase}:${state.leaderIndex}:${state.publicClaims?.length ?? 0}`;
   const snapshotRef = useRef<{ key: string; snapshot: PublicSnapshot } | null>(null);
   if (!snapshotRef.current || snapshotRef.current.key !== phaseKey) {
     snapshotRef.current = { key: phaseKey, snapshot: createPublicSnapshot(state, players) };
@@ -397,6 +398,31 @@ export default function GameBoard({ players, config, onRestart }: Props) {
     setPendingCards((prev) => ({ ...prev, [config.humanPlayerIndex]: card }));
   };
 
+  const handleRecordClaim = (kind: 'accuse' | 'defend', targetId: number) => {
+    if (state.phase === 'finished') return;
+    const targetName = players.find((p) => p.id === targetId)?.name ?? `玩家 ${targetId}`;
+    try {
+      const next = recordPublicClaim(
+        state,
+        { kind, actorId: config.humanPlayerIndex, targetId },
+        players
+      );
+      const claim = next.publicClaims?.[(next.publicClaims?.length ?? 0) - 1];
+      if (!claim) return;
+      dispatch((s) => ({
+        publicClaims: next.publicClaims,
+        trustMatrix: next.trustMatrix,
+        chatHistory: [...s.chatHistory, makeChat(config.humanPlayerIndex, claim.text)],
+      }));
+      log(
+        `你公開${kind === 'accuse' ? '指控' : '辯護'} ${targetName}；AI 的公開信任啟發式已更新（結構化表態，非自由文字理解）。`
+      );
+    } catch (e) {
+      console.error('[GameBoard] Illegal public claim', e);
+      log('這項公開表態不合法，未記錄。');
+    }
+  };
+
   const handleLakeInspect = (targetId: number) => {
     if (targetId === -1) {
       completeLakeInspect();
@@ -683,7 +709,14 @@ export default function GameBoard({ players, config, onRestart }: Props) {
 
           {/* Chat Area (Bottom) */}
           <div className="flex-1 overflow-hidden">
-            <ChatPanel messages={state.chatHistory} players={players} humanId={config.humanPlayerIndex} onSendMessage={(text) => pushChat(config.humanPlayerIndex, text)} disabled={!!isLLMThinking || state.phase === 'lake'} />
+            <ChatPanel
+              messages={state.chatHistory}
+              players={players}
+              humanId={config.humanPlayerIndex}
+              onSendMessage={(text) => pushChat(config.humanPlayerIndex, text)}
+              onRecordClaim={handleRecordClaim}
+              disabled={!!isLLMThinking || state.phase === 'lake'}
+            />
           </div>
         </div>
       </div>

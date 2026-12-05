@@ -1,9 +1,13 @@
 import type { GameConfig, Player, Side } from '../types/avalon';
-import type { GameState, GameActionEvent } from '../types/game';
+import type { GameState, GameActionEvent, PublicClaim, PublicClaimKind } from '../types/game';
 import { MISSION_SIZES, requiresTwoFails } from '../types/game';
 import { RulesError } from './errors';
 import { shouldTriggerLake } from './lake';
-import { initializeTrustMatrix, applyActionToTrustMatrix } from './ai';
+import {
+  initializeTrustMatrix,
+  applyActionToTrustMatrix,
+  applyPublicClaimToTrustMatrix,
+} from './ai';
 
 let matchSequence = 0;
 
@@ -54,12 +58,81 @@ export function createInitialGameState(config: GameConfig, players: Player[]): G
     gameHistory: [],
     trustMatrix: initializeTrustMatrix(players),
     chatHistory: [],
+    publicClaims: [],
     // Every new match starts with no seat-private knowledge.
     privateFacts: {},
   };
 }
 
 // ── Transitions ────────────────────────────────────────
+
+export interface PublicClaimInput {
+  kind: PublicClaimKind;
+  actorId: number;
+  targetId: number;
+}
+
+/** Public, role-free wording for a structured claim. */
+export function formatPublicClaim(claim: PublicClaim, players: Player[]): string {
+  const nameOf = (id: number) => players.find((player) => player.id === id)?.name ?? `玩家 ${id}`;
+  return claim.kind === 'accuse'
+    ? `${nameOf(claim.actorId)} 公開指控 ${nameOf(claim.targetId)}`
+    : `${nameOf(claim.actorId)} 公開為 ${nameOf(claim.targetId)} 辯護`;
+}
+
+/**
+ * Record one structured public accusation/defense. This is the only entry
+ * point for table talk that moves AI trust. It validates seat names only and
+ * never reads or writes roles, sides or private facts.
+ */
+export function recordPublicClaim(
+  state: GameState,
+  input: PublicClaimInput,
+  players: Player[]
+): GameState {
+  if (!input || typeof input !== 'object') {
+    throw new RulesError('CLAIM_INVALID', 'A public claim must be an object');
+  }
+  const { kind, actorId, targetId } = input;
+  if (kind !== 'accuse' && kind !== 'defend') {
+    throw new RulesError('CLAIM_INVALID', `Invalid public claim kind: ${String(kind)}`);
+  }
+  if (!Number.isInteger(actorId) || !players.some((player) => player.id === actorId)) {
+    throw new RulesError('CLAIM_UNKNOWN', `Seat ${String(actorId)} is not at this table`);
+  }
+  if (!Number.isInteger(targetId) || !players.some((player) => player.id === targetId)) {
+    throw new RulesError('CLAIM_UNKNOWN', `Seat ${String(targetId)} is not at this table`);
+  }
+  if (targetId === actorId) {
+    throw new RulesError('CLAIM_SELF', 'A seat cannot accuse or defend itself');
+  }
+
+  const claim: PublicClaim = Object.freeze({
+    id: `claim-${state.matchId || 'match'}-${(state.publicClaims?.length ?? 0) + 1}`,
+    round: state.round,
+    actorId,
+    kind,
+    targetId,
+    text: '',
+  });
+  const withText: PublicClaim = Object.freeze({
+    ...claim,
+    text: formatPublicClaim(claim, players),
+  });
+
+  const trustMatrix = applyPublicClaimToTrustMatrix(
+    state.trustMatrix,
+    withText,
+    players,
+    state.privateFacts
+  );
+
+  return {
+    ...state,
+    publicClaims: [...(state.publicClaims ?? []), withText],
+    trustMatrix,
+  };
+}
 
 // 1. Propose team -> Voting phase
 export function proposeTeam(

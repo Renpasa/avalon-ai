@@ -14,6 +14,9 @@ export type RulesErrorCode =
   | 'CARD_INVALID'
   | 'CARD_DUPLICATE'
   | 'GOOD_ONLY_SUCCESS'
+  | 'CLAIM_INVALID'
+  | 'CLAIM_UNKNOWN'
+  | 'CLAIM_SELF'
   | 'TARGET_INVALID'
   | 'TARGET_SELF';
 
