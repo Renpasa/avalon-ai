@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import type { Player } from '../types/avalon';
 import { Shield, Skull } from 'lucide-react';
 
@@ -10,15 +10,12 @@ interface Props {
 }
 
 export default function MissionPanel({ player, onPlayCard, missionCardsPlayed, totalRequired }: Props) {
-  const [played, setPlayed] = useState(false);
-
-  // If this component mounts for a new round/player, reset
-  useEffect(() => {
-    setPlayed(false);
-  }, [player.id, totalRequired]);
+  const sessionKey = `${player.id}:${totalRequired}`;
+  const [playedKey, setPlayedKey] = useState<string | null>(null);
+  const played = playedKey === sessionKey;
 
   const handlePlay = (card: 'success' | 'fail') => {
-    setPlayed(true);
+    setPlayedKey(sessionKey);
     onPlayCard(card);
   };
 
@@ -34,6 +31,10 @@ export default function MissionPanel({ player, onPlayCard, missionCardsPlayed, t
           請秘密打出你的任務卡。
         </p>
       </div>
+
+      <p className="text-center text-[9px] font-bold text-amber-600/80 tracking-wider">
+        提示：出牌前可先到右側 Hall of Voices 留下一句公開說法。
+      </p>
 
       {!played ? (
         <div className="grid grid-cols-2 gap-3">

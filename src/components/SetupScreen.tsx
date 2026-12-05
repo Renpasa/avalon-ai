@@ -40,7 +40,7 @@ export default function SetupScreen({ onStart }: Props) {
     setPlayerCount(count);
     if (humanIndex >= count) setHumanIndex(0);
 
-    let roles = [...selectedRoles];
+    const roles = [...selectedRoles];
     const newComp = TEAM_COMPOSITION[count];
     while (true) {
       const goodCount = roles.filter((r) => ROLE_SIDE[r] === 'good').length;

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import type { Player } from '../types/avalon';
 import { Target, Users, CheckCircle2, Loader2, Sparkles } from 'lucide-react';
 
@@ -11,15 +11,12 @@ interface Props {
 }
 
 export default function ProposalPanel({ leader, isHumanLeader, requiredSize, currentTeam, onSubmit }: Props) {
-  const [submitted, setSubmitted] = useState(false);
-
-  useEffect(() => {
-    setSubmitted(false);
-  }, [leader.id]);
+  const [submittedForLeader, setSubmittedForLeader] = useState<number | null>(null);
+  const submitted = submittedForLeader === leader.id;
 
   const handleSubmit = () => {
     if (currentTeam.length === requiredSize) {
-      setSubmitted(true);
+      setSubmittedForLeader(leader.id);
       onSubmit(currentTeam);
     }
   };
@@ -47,6 +44,10 @@ export default function ProposalPanel({ leader, isHumanLeader, requiredSize, cur
                  你是隊長！請從圓桌選擇 <span className="text-amber-500 font-black px-1 text-sm">{requiredSize}</span> 名隊員。
                </p>
             </div>
+
+            <p className="text-[9px] font-bold text-amber-600/80 tracking-wider">
+              提示：做出決定前，可先到右側 Hall of Voices 發言。
+            </p>
 
             <div className="flex items-center justify-center py-2">
                <div className="relative">
