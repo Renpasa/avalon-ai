@@ -1,5 +1,6 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import type { GameEvent, RoomSnapshot } from './api';
+import { ExpeditionReturnPanel, InjuredBadge } from './ExpeditionScreen';
 import { Eye, MessageSquare, Play, Shield, Skull, Vote } from 'lucide-react';
 
 interface Props {
@@ -51,15 +52,19 @@ export default function GameScreen({ snapshot, busy, status, onAction, onReplay 
     [snapshot.seats]
   );
   const required = actions.requiredTeamSize ?? 0;
+  const injuredSeatIds = view.injuredSeatIds ?? [];
+  const selfInjured = injuredSeatIds.includes(snapshot.private.seatId);
   const canAct =
     actions.canConfirmRole ||
     actions.canPropose ||
     actions.canVote ||
     actions.canPlayMission ||
     actions.canLake ||
-    actions.canAssassinate;
+    actions.canAssassinate ||
+    actions.canExpedition;
 
   const toggleSeat = (seatId: number) => {
+    if (injuredSeatIds.includes(seatId)) return;
     setTeam((current) =>
       current.includes(seatId)
         ? current.filter((id) => id !== seatId)
@@ -87,13 +92,20 @@ export default function GameScreen({ snapshot, busy, status, onAction, onReplay 
       <header className="medieval-panel p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <p className="text-xs uppercase tracking-[0.3em] text-amber-500">Classic mock match</p>
+            <p className="text-xs uppercase tracking-[0.3em] text-amber-500">
+              {snapshot.mode === 'expedition' ? 'Expedition mock match' : 'Classic mock match'}
+            </p>
             <h1 className="mt-1 text-2xl font-black text-gradient-gold">
               第 {(view.round ?? 0) + 1} 回合｜
               <span data-testid="friends-phase" className="text-amber-300">
                 {snapshot.phase === 'finished' ? 'finished' : phase}
               </span>
             </h1>
+            {selfInjured && (
+              <div className="mt-2">
+                <InjuredBadge />
+              </div>
+            )}
           </div>
           <div className="flex gap-4 text-center text-sm">
             <div>
@@ -112,6 +124,8 @@ export default function GameScreen({ snapshot, busy, status, onAction, onReplay 
         </div>
       </header>
 
+      {snapshot.mode === 'expedition' && <ExpeditionReturnPanel snapshot={snapshot} />}
+
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.4fr_1fr]">
         <div className="space-y-6">
           <div className="medieval-panel p-5">
@@ -122,11 +136,14 @@ export default function GameScreen({ snapshot, busy, status, onAction, onReplay 
               {snapshot.seats.map((seat) => {
                 const isLeader = seat.id === view.leaderIndex;
                 const isTeam = (view.proposedTeam ?? []).includes(seat.id);
+                const isInjured = injuredSeatIds.includes(seat.id);
                 return (
                   <div
                     key={seat.id}
                     className={`flex items-center justify-between rounded-sm border px-3 py-2 text-sm ${
-                      isLeader
+                      isInjured
+                        ? 'border-red-900 bg-red-950/20'
+                        : isLeader
                         ? 'border-amber-700 bg-amber-950/30'
                         : isTeam
                           ? 'border-sky-800 bg-sky-950/30'
@@ -142,6 +159,7 @@ export default function GameScreen({ snapshot, busy, status, onAction, onReplay 
                     <span className="flex gap-2 text-xs text-stone-500">
                       {isLeader && <span className="text-amber-400">隊長</span>}
                       {isTeam && <span className="text-sky-400">任務隊伍</span>}
+                      {isInjured && <span className="text-red-400">受傷 — 只能議會</span>}
                       {seat.kind === 'ai' && <span>AI</span>}
                     </span>
                   </div>
@@ -176,9 +194,12 @@ export default function GameScreen({ snapshot, busy, status, onAction, onReplay 
                       key={seat.id}
                       type="button"
                       onClick={() => toggleSeat(seat.id)}
+                      disabled={injuredSeatIds.includes(seat.id)}
                       aria-pressed={team.includes(seat.id)}
                       className={`rounded-sm border px-3 py-2 text-sm font-bold ${
-                        team.includes(seat.id)
+                        injuredSeatIds.includes(seat.id)
+                          ? 'border-red-900 bg-red-950/20 text-red-400 opacity-70'
+                          : team.includes(seat.id)
                           ? 'border-amber-600 bg-amber-900/50 text-amber-200'
                           : 'border-zinc-700 bg-zinc-950 text-stone-300'
                       }`}
