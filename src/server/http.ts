@@ -116,8 +116,12 @@ export function createRoomRequestHandler(store: RoomStore) {
 
       if (parts.length === 2 && req.method === 'POST') {
         const body = await readJson(req);
-        if (body.mode !== undefined && body.mode !== 'classic') {
-          throw new RoomError(400, 'INVALID_MODE', 'Only classic mode is supported');
+        if (
+          body.mode !== undefined &&
+          body.mode !== 'classic' &&
+          body.mode !== 'expedition'
+        ) {
+          throw new RoomError(400, 'INVALID_MODE', 'Classic and expedition modes are supported');
         }
         const created = await store.createRoom({
           name: typeof body.name === 'string' ? body.name : '',

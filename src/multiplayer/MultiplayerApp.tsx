@@ -19,6 +19,7 @@ import EntryScreen from './EntryScreen';
 import LobbyScreen from './LobbyScreen';
 import RoleScreen from './RoleScreen';
 import GameScreen from './GameScreen';
+import ExpeditionScreen from './ExpeditionScreen';
 import { DoorOpen } from 'lucide-react';
 
 interface Props {
@@ -276,16 +277,25 @@ export default function MultiplayerApp({ onExit }: Props) {
         />
       )}
 
-      {(snapshot.phase === 'playing' || snapshot.phase === 'finished') && (
-        <GameScreen
-          key={`${snapshot.matchId ?? snapshot.roomId}-${snapshot.public.round ?? 0}`}
-          snapshot={snapshot}
-          busy={busy}
-          status={status}
-          onAction={(type, payload) => void runAction(type, payload)}
-          onReplay={() => void replay()}
-        />
-      )}
+      {(snapshot.phase === 'playing' || snapshot.phase === 'finished') &&
+        (snapshot.public.expedition?.active ? (
+          <ExpeditionScreen
+            key={`${snapshot.matchId ?? snapshot.roomId}-expedition-${snapshot.public.round ?? 0}`}
+            snapshot={snapshot}
+            busy={busy}
+            status={status}
+            onAction={(type, payload) => void runAction(type, payload)}
+          />
+        ) : (
+          <GameScreen
+            key={`${snapshot.matchId ?? snapshot.roomId}-${snapshot.public.round ?? 0}`}
+            snapshot={snapshot}
+            busy={busy}
+            status={status}
+            onAction={(type, payload) => void runAction(type, payload)}
+            onReplay={() => void replay()}
+          />
+        ))}
     </div>
   );
 }

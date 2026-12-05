@@ -25,11 +25,32 @@ import {
 import { inspectPlayer } from '../engine/lake';
 import { resolveAssassination } from '../engine/gameLoop';
 import { createPublicSnapshot } from '../engine/context';
-import { aiAssassinate, aiPlayCard, aiProposeTeam, aiVote } from '../engine/ai';
+import {
+  aiAssassinate,
+  aiPlayCard,
+  aiProposeTeam,
+  aiVote,
+} from '../engine/ai';
 import { LlmManager, type LlmOutcome } from '../engine/LlmManager';
+import {
+  ExpeditionError,
+  applyExpeditionAction,
+  buildExpeditionResult,
+  chooseExpeditionAction,
+  createExpedition,
+  expeditionOutcome,
+  expeditionViewFor,
+  publicExpeditionStatus,
+  resolveExpeditionMission,
+  restoreInjuriesAtBoundary,
+  type ExpeditionResult,
+  type ExpeditionState,
+  type ExpeditionView,
+} from './expedition';
 
 export type RoomPhase = 'lobby' | 'reveal' | 'playing' | 'finished';
 export type SeatKind = 'human' | 'ai';
+export type RoomMode = 'classic' | 'expedition';
 
 export interface RoomSeat {
   id: number;
@@ -79,6 +100,8 @@ export interface PermittedActions {
   canPropose: boolean;
   canVote: boolean;
   canPlayMission: boolean;
+  /** Only present for expedition rooms; classic rooms never expose it. */
+  canExpedition?: boolean;
   canLake: boolean;
   canAssassinate: boolean;
   canConfirmRole: boolean;
@@ -97,12 +120,14 @@ export interface RoomSnapshot {
   phase: RoomPhase;
   joinCode: string;
   hostSeat: number;
-  mode: 'classic';
+  mode: RoomMode;
   matchId: string | null;
   seats: PublicSeat[];
   public: Record<string, unknown>;
   private: PrivateView;
   permittedActions: PermittedActions;
+  /** Team-only expedition projection. Absent for classic and non-team seats. */
+  expedition?: ExpeditionView;
 }
 
 export interface JoinResult extends RoomSnapshot {
@@ -112,7 +137,7 @@ export interface JoinResult extends RoomSnapshot {
 
 export interface CreateRoomInput {
   name: string;
-  mode?: 'classic';
+  mode?: RoomMode;
 }
 
 export interface ActionInput {
@@ -137,7 +162,7 @@ export interface RoomStoreOptions {
 interface InternalRoom {
   id: string;
   joinCode: string;
-  mode: 'classic';
+  mode: RoomMode;
   revision: number;
   phase: RoomPhase;
   hostSeat: number;
@@ -146,6 +171,9 @@ interface InternalRoom {
   state: GameState | null;
   ballot: SecretBallot | null;
   mission: SecretMissionRound | null;
+  expedition: ExpeditionState | null;
+  expeditionResult: ExpeditionResult | null;
+  injuredSeats: Set<number>;
   notes: Record<number, string>;
   lastActivity: number;
   actionResponses: Map<string, { seatId: number; snapshot: RoomSnapshot }>;
@@ -289,6 +317,16 @@ function buildSnapshot(room: InternalRoom, seatId: number): RoomSnapshot {
         missionResults: ['pending', 'pending', 'pending', 'pending', 'pending'],
       };
 
+  if (room.mode === 'expedition') {
+    publicView.injuredSeatIds = [...room.injuredSeats].sort((a, b) => a - b);
+    if (room.expedition) publicView.expedition = publicExpeditionStatus(room.expedition);
+    if (room.expeditionResult) publicView.expeditionResult = room.expeditionResult;
+  }
+
+  const expeditionView = room.expedition
+    ? expeditionViewFor(room.expedition, seatId)
+    : null;
+
   return {
     roomId: room.id,
     revision: room.revision,
@@ -301,6 +339,7 @@ function buildSnapshot(room: InternalRoom, seatId: number): RoomSnapshot {
     public: publicView,
     private: privateView,
     permittedActions: permittedActions(room, seat, player, state),
+    ...(expeditionView ? { expedition: expeditionView } : {}),
   };
 }
 
@@ -318,6 +357,7 @@ function permittedActions(
       .every((entry) => entry.ready);
   const isHuman = seat.kind === 'human';
   const gamePhase = state?.phase ?? null;
+  const selfExpedition = room.expedition?.participants[seat.id] ?? null;
 
   const requiredTeamSize =
     state && gamePhase === 'proposing' && MISSION_SIZES[5]
@@ -356,6 +396,7 @@ function permittedActions(
       isHuman &&
       room.phase === 'playing' &&
       gamePhase === 'mission' &&
+      room.expedition === null &&
       room.mission !== null &&
       room.mission.team.includes(seat.id) &&
       !Object.prototype.hasOwnProperty.call(room.mission.submissions, String(seat.id)),
@@ -374,6 +415,19 @@ function permittedActions(
     requiredTeamSize,
     humanSeats,
     waitingFor,
+    ...(room.mode === 'expedition'
+      ? {
+          canExpedition:
+            isHuman &&
+            room.phase === 'playing' &&
+            gamePhase === 'mission' &&
+            room.expedition?.status === 'active' &&
+            room.expedition.team.includes(seat.id) &&
+            selfExpedition !== null &&
+            selfExpedition.hp > 0 &&
+            selfExpedition.ap > 0,
+        }
+      : {}),
   };
 }
 
@@ -414,6 +468,17 @@ const SAFE_ACTION_MESSAGES: Record<string, string> = {
   CLAIM_SELF: 'A seat cannot target itself',
   TARGET_INVALID: 'That target is not legal',
   TARGET_SELF: 'A seat cannot target itself',
+  TEAM_INJURED: 'Injured seats must miss this expedition',
+  EXPEDITION_NOT_ACTIVE: 'The expedition has already ended',
+  EXPEDITION_ACTOR: 'That seat is not an active expedition member',
+  EXPEDITION_NO_AP: 'That seat has no action points left this turn',
+  EXPEDITION_DUPLICATE_ACTION: 'That expedition action was already resolved',
+  EXPEDITION_ACTION_INVALID: 'That expedition action is not valid',
+  EXPEDITION_RANGE: 'That target is out of range',
+  EXPEDITION_CELL_BLOCKED: 'That cell is occupied',
+  EXPEDITION_TARGET_INVALID: 'That target is not legal',
+  EXPEDITION_COOLDOWN: 'That seat must wait before attacking again',
+  EXPEDITION_FORBIDDEN: 'That action is not legal for this seat',
 };
 
 function asRoomError(error: unknown): RoomError {
@@ -425,6 +490,31 @@ function asRoomError(error: unknown): RoomError {
   const status = code === 'ACTOR' ? 403 : code === 'PHASE' ? 423 : 400;
   const message = SAFE_ACTION_MESSAGES[code] ?? 'That action is not legal';
   return new RoomError(status, code, message);
+}
+
+function asExpeditionRoomError(error: unknown): RoomError {
+  if (error instanceof ExpeditionError) {
+    const code =
+      error.code === 'EXPEDITION_NOT_ACTIVE'
+        ? error.code
+        : `EXPEDITION_${error.code}`;
+    const status =
+      error.code === 'ACTOR' || error.code === 'FORBIDDEN'
+        ? 403
+        : error.code === 'EXPEDITION_NOT_ACTIVE'
+          ? 423
+          : error.code === 'DUPLICATE_ACTION' ||
+              error.code === 'COOLDOWN' ||
+              error.code === 'NO_AP'
+            ? 409
+            : 400;
+    return new RoomError(
+      status,
+      code,
+      SAFE_ACTION_MESSAGES[code] ?? 'That expedition action is not legal'
+    );
+  }
+  return asRoomError(error);
 }
 
 export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
@@ -527,11 +617,121 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
     room.state = createInitialGameState(configFor(), players);
     room.ballot = null;
     room.mission = null;
+    room.expedition = null;
+    room.expeditionResult = null;
+    room.injuredSeats = new Set();
     room.notes = {};
     for (const seat of room.seats) {
       seat.confirmed = seat.kind === 'ai';
     }
     room.phase = 'reveal';
+  }
+
+  function ensureExpeditionEligibility(room: InternalRoom): void {
+    if (room.mode !== 'expedition' || !room.state || room.state.phase !== 'proposing') {
+      return;
+    }
+    const required = MISSION_SIZES[5]?.[room.state.round];
+    if (!required) return;
+    const boundary = restoreInjuriesAtBoundary(
+      room.injuredSeats,
+      room.seats.map((entry) => entry.id),
+      required
+    );
+    if (boundary.restoredSeats.length > 0) {
+      room.injuredSeats = new Set(boundary.injuredSeats);
+    }
+  }
+
+  function startExpedition(room: InternalRoom): void {
+    const state = room.state;
+    if (!state || state.phase !== 'mission') {
+      throw new RoomError(423, 'PHASE_LOCKED', 'Not in the mission phase');
+    }
+    const required = MISSION_SIZES[5]?.[state.round];
+    if (required) {
+      const boundary = restoreInjuriesAtBoundary(
+        room.injuredSeats,
+        room.seats.map((entry) => entry.id),
+        required
+      );
+      room.injuredSeats = new Set(boundary.injuredSeats);
+    }
+    const team = [...state.proposedTeam];
+    if (team.some((seatId) => room.injuredSeats.has(seatId))) {
+      throw new RoomError(409, 'TEAM_INJURED', 'Injured seats must miss this expedition');
+    }
+    const sideOf = (seatId: number): Side =>
+      room.players.find((player) => player.id === seatId)?.side ?? 'good';
+    room.expedition = createExpedition(state.matchId, state.round, team, sideOf);
+    // Injuries remain visible while the seat sits this expedition out; they
+    // expire when the expedition returns to council (finalizeExpedition).
+  }
+
+  function finalizeExpedition(room: InternalRoom): void {
+    const expedition = room.expedition;
+    if (!expedition || !room.state || expedition.status === 'active') return;
+    const outcome = expeditionOutcome(expedition);
+    room.expeditionResult = buildExpeditionResult(
+      expedition,
+      (seatId) => room.seats.find((entry) => entry.id === seatId)?.name ?? `座位 ${seatId + 1}`
+    );
+    room.injuredSeats = new Set(outcome?.injuredSeatIds ?? []);
+    room.state = resolveExpeditionMission(
+      room.state,
+      expedition,
+      room.players,
+      configFor()
+    );
+    room.expedition = null;
+    room.phase = room.state.phase === 'finished' ? 'finished' : 'playing';
+    ensureExpeditionEligibility(room);
+    finishIfDone(room);
+  }
+
+  async function advanceExpeditionAi(room: InternalRoom): Promise<void> {
+    for (let guard = 0; guard < 600; guard += 1) {
+      const expedition = room.expedition;
+      if (!expedition || expedition.status !== 'active') return;
+      const aiSeatId = expedition.team.find((seatId) => {
+        const seat = room.seats.find((entry) => entry.id === seatId);
+        const participant = expedition.participants[seatId];
+        return Boolean(
+          seat?.kind === 'ai' && participant && participant.hp > 0 && participant.ap > 0
+        );
+      });
+      if (aiSeatId === undefined) return;
+      const player = room.players.find((entry) => entry.id === aiSeatId);
+      const decision = chooseExpeditionAction(
+        expedition,
+        aiSeatId,
+        undefined,
+        player?.persona
+      );
+      try {
+        room.expedition = applyExpeditionAction(expedition, {
+          seatId: aiSeatId,
+          actionId: `ai-exp-${expedition.matchId}-${expedition.processedActionIds.length}-${aiSeatId}`,
+          ...decision,
+        });
+      } catch {
+        // A blocked/invalid AI decision must never spin the server.
+        return;
+      }
+    }
+  }
+
+  function expeditionAiTeam(room: InternalRoom, leaderId: number, required: number): number[] {
+    const eligible = room.seats
+      .map((entry) => entry.id)
+      .filter((seatId) => !room.injuredSeats.has(seatId));
+    const ranked = aiProposeTeam(room.state!, leaderId, eligible.length);
+    const team = ranked.filter((seatId) => eligible.includes(seatId)).slice(0, required);
+    for (const seatId of eligible) {
+      if (team.length >= required) break;
+      if (!team.includes(seatId)) team.push(seatId);
+    }
+    return team;
   }
 
   async function aiSpeak(room: InternalRoom, seatId: number, action: 'propose' | 'vote' | 'mission' | 'assassinate'): Promise<LlmOutcome['data'] | null> {
@@ -567,11 +767,15 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
       const players = room.players;
 
       if (state.phase === 'proposing') {
+        ensureExpeditionEligibility(room);
         const leader = players.find((entry) => entry.id === state.leaderIndex);
         if (!leader?.isAI) return;
         const required = MISSION_SIZES[5]?.[state.round] ?? 2;
         await aiSpeak(room, leader.id, 'propose');
-        const team = aiProposeTeam(room.state, leader.id, required);
+        const team =
+          room.mode === 'expedition'
+            ? expeditionAiTeam(room, leader.id, required)
+            : aiProposeTeam(room.state, leader.id, required);
         room.state = proposeTeam(room.state, team, players, leader.id);
         continue;
       }
@@ -601,6 +805,16 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
       }
 
       if (state.phase === 'mission') {
+        if (room.expedition) {
+          await advanceExpeditionAi(room);
+          if (room.expedition && room.expedition.status === 'active') return;
+          finalizeExpedition(room);
+          continue;
+        }
+        if (room.mode === 'expedition') {
+          startExpedition(room);
+          continue;
+        }
         if (!room.mission) room.mission = openMissionRound(state, players);
         for (const player of players) {
           if (!player.isAI || !room.mission.team.includes(player.id)) continue;
@@ -695,6 +909,14 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
           if (!Array.isArray(team)) {
             throw new RoomError(400, 'INVALID_PAYLOAD', 'A team array is required');
           }
+          if (
+            room.mode === 'expedition' &&
+            (team as unknown[]).some(
+              (seatId) => typeof seatId === 'number' && room.injuredSeats.has(seatId)
+            )
+          ) {
+            throw new RoomError(409, 'TEAM_INJURED', 'Injured seats must miss this expedition');
+          }
           room.state = proposeTeam(room.state, team as number[], room.players, seat.id);
           await advanceAi(room);
           break;
@@ -717,6 +939,9 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
         }
 
         case 'mission': {
+          if (room.expedition) {
+            throw new RoomError(423, 'PHASE_LOCKED', 'The expedition is in progress');
+          }
           if (room.phase !== 'playing' || room.state.phase !== 'mission' || !room.mission) {
             throw new RoomError(423, 'PHASE_LOCKED', 'Not in the mission phase');
           }
@@ -731,6 +956,57 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
             throw new RoomError(409, 'ALREADY_ACTED', 'This seat already played a card');
           }
           room.mission = playSecretCard(room.mission, seat.id, card, room.players);
+          await advanceAi(room);
+          break;
+        }
+
+        case 'expedition': {
+          if (
+            room.phase !== 'playing' ||
+            room.state.phase !== 'mission' ||
+            !room.expedition ||
+            room.expedition.status !== 'active'
+          ) {
+            throw new RoomError(423, 'PHASE_LOCKED', 'No expedition is active');
+          }
+          if (!room.expedition.team.includes(seat.id)) {
+            throw new RoomError(403, 'ACTOR_MISMATCH', 'Only the expedition team acts on the map');
+          }
+          const action = payload.action;
+          if (
+            action !== 'move' &&
+            action !== 'attack' &&
+            action !== 'interact' &&
+            action !== 'wait'
+          ) {
+            throw new RoomError(400, 'INVALID_PAYLOAD', 'An expedition action is required');
+          }
+          let target: 'guardian' | number | undefined;
+          if (payload.target === 'guardian') target = 'guardian';
+          else if (
+            typeof payload.target === 'number' &&
+            Number.isInteger(payload.target)
+          ) {
+            target = payload.target;
+          } else if (
+            typeof payload.target === 'string' &&
+            /^\d+$/.test(payload.target)
+          ) {
+            target = Number(payload.target);
+          }
+          try {
+            room.expedition = applyExpeditionAction(room.expedition, {
+              seatId: seat.id,
+              actionId: input.actionId,
+              action,
+              x: typeof payload.x === 'number' ? payload.x : undefined,
+              y: typeof payload.y === 'number' ? payload.y : undefined,
+              target,
+              sabotage: payload.sabotage === true,
+            });
+          } catch (error) {
+            throw asExpeditionRoomError(error);
+          }
           await advanceAi(room);
           break;
         }
@@ -828,8 +1104,8 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
       }
       const name = requireName(input?.name);
       const mode = input?.mode ?? 'classic';
-      if (mode !== 'classic') {
-        throw new RoomError(400, 'INVALID_MODE', 'Only classic mode is supported');
+      if (mode !== 'classic' && mode !== 'expedition') {
+        throw new RoomError(400, 'INVALID_MODE', 'Classic and expedition modes are supported');
       }
       const taken = new Set(codes.keys());
       const joinCode = newJoinCode(taken);
@@ -857,6 +1133,9 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
         state: null,
         ballot: null,
         mission: null,
+        expedition: null,
+        expeditionResult: null,
+        injuredSeats: new Set(),
         notes: {},
         lastActivity: now(),
         actionResponses: new Map(),

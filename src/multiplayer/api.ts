@@ -1,4 +1,5 @@
 export type RoomPhase = 'lobby' | 'reveal' | 'playing' | 'finished';
+export type RoomMode = 'classic' | 'expedition';
 export type Side = 'good' | 'evil';
 export type Role =
   | 'merlin'
@@ -55,6 +56,8 @@ export interface PermittedActions {
   canPropose: boolean;
   canVote: boolean;
   canPlayMission: boolean;
+  /** Only present for expedition rooms. */
+  canExpedition?: boolean;
   canLake: boolean;
   canAssassinate: boolean;
   canConfirmRole: boolean;
@@ -82,6 +85,8 @@ export function isActionPermitted(
       return Boolean(actions?.canVote);
     case 'mission':
       return Boolean(actions?.canPlayMission);
+    case 'expedition':
+      return Boolean(actions?.canExpedition);
     case 'lake':
       return Boolean(actions?.canLake);
     case 'assassinate':
@@ -102,6 +107,70 @@ export interface PublicClaim {
   kind: 'accuse' | 'defend';
   targetId: number;
   text: string;
+}
+
+export interface ExpeditionParticipantView {
+  seatId: number;
+  x: number;
+  y: number;
+  hp: number;
+  maxHp: number;
+  ap: number;
+  maxAp: number;
+  down: boolean;
+  cooldown: number;
+}
+
+export interface ExpeditionEventView {
+  turn: number;
+  kind:
+    | 'spawn'
+    | 'move'
+    | 'attack'
+    | 'interact'
+    | 'wait'
+    | 'guardian'
+    | 'down'
+    | 'turn'
+    | 'end';
+  seatId?: number;
+  target?: 'guardian' | number;
+  from?: { x: number; y: number };
+  to?: { x: number; y: number };
+  damage?: number;
+  note?: string;
+  outcome?: 'success' | 'fail';
+  reason?: string;
+}
+
+export interface ExpeditionView {
+  active: boolean;
+  turn: number;
+  maxTurns: number;
+  team: number[];
+  grid: { width: number; height: number };
+  objective: { x: number; y: number };
+  guardian: { x: number; y: number; hp: number; maxHp: number };
+  participants: ExpeditionParticipantView[];
+  events: ExpeditionEventView[];
+  self: ExpeditionParticipantView & { canAct: boolean };
+  legalMoves: { x: number; y: number }[];
+  canAttackGuardian: boolean;
+  canAttackTeammate: boolean;
+  adjacentTeammateIds: number[];
+  canInteractObjective: boolean;
+  canInteractGuardian: boolean;
+  canWait: boolean;
+}
+
+export interface ExpeditionResult {
+  outcome: 'success' | 'fail';
+  turnCount: number;
+  round: number;
+  team: number[];
+  injuredSeatIds: number[];
+  injuredNames: string[];
+  note: string;
 }
 
 export interface GameEvent {
@@ -133,6 +202,9 @@ export interface PublicGame {
   chat?: { senderId: number | 'system'; text: string }[];
   publicClaims?: PublicClaim[];
   players?: { id: number; name: string; isAI: boolean }[];
+  expedition?: { active: boolean; team: number[] };
+  expeditionResult?: ExpeditionResult;
+  injuredSeatIds?: number[];
   seats: PublicSeat[];
   pending: { ballots: number; missions: number };
 }
@@ -143,12 +215,13 @@ export interface RoomSnapshot {
   phase: RoomPhase;
   joinCode: string;
   hostSeat: number;
-  mode: 'classic';
+  mode: RoomMode;
   matchId: string | null;
   seats: PublicSeat[];
   public: PublicGame;
   private: PrivateView;
   permittedActions: PermittedActions;
+  expedition?: ExpeditionView;
 }
 
 export interface JoinResult extends RoomSnapshot {
@@ -203,10 +276,13 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return body as T;
 }
 
-export async function createRoom(name: string): Promise<JoinResult> {
+export async function createRoom(
+  name: string,
+  mode: RoomMode = 'classic'
+): Promise<JoinResult> {
   return request<JoinResult>('/api/rooms', {
     method: 'POST',
-    body: JSON.stringify({ name, mode: 'classic' }),
+    body: JSON.stringify({ name, mode }),
   });
 }
 

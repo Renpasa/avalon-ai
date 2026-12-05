@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { createRoom, joinRoom, ApiError, type JoinResult } from './api';
+import { createRoom, joinRoom, ApiError, type JoinResult, type RoomMode } from './api';
 import { Swords, Users } from 'lucide-react';
 
 interface Props {
@@ -23,6 +23,7 @@ function describeError(error: unknown): string {
 export default function EntryScreen({ onJoined }: Props) {
   const [name, setName] = useState('');
   const [joinCode, setJoinCode] = useState('');
+  const [mode, setMode] = useState<RoomMode>('classic');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -38,7 +39,7 @@ export default function EntryScreen({ onJoined }: Props) {
       const result =
         intent === 'join'
           ? await joinRoom(joinCode, name)
-          : await createRoom(name);
+          : await createRoom(name, mode);
       onJoined(result);
     } catch (caught) {
       setError(describeError(caught));
@@ -57,7 +58,7 @@ export default function EntryScreen({ onJoined }: Props) {
           Friends at the Round Table
         </h1>
         <p className="text-sm text-stone-400">
-          模式：<span className="text-amber-400 font-bold">Classic (local mock)</span>
+          模式：<span className="text-amber-400 font-bold">{mode === 'expedition' ? 'Expedition' : 'Classic'} (local mock)</span>
           ｜本機房間，AI 其餘座位
         </p>
       </header>
@@ -107,6 +108,46 @@ export default function EntryScreen({ onJoined }: Props) {
           />
         </div>
 
+        <fieldset className="space-y-2" data-testid="friends-mode">
+          <legend className="text-sm font-bold text-amber-300">房間模式</legend>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <label
+              className={`flex flex-1 cursor-pointer items-center gap-2 rounded-sm border-2 px-3 py-2 text-sm ${
+                mode === 'classic'
+                  ? 'border-amber-600 bg-amber-950/40 text-amber-200'
+                  : 'border-zinc-700 bg-zinc-950 text-stone-300'
+              }`}
+            >
+              <input
+                type="radio"
+                name="roomMode"
+                value="classic"
+                data-testid="friends-mode-classic"
+                checked={mode === 'classic'}
+                onChange={() => setMode('classic')}
+              />
+              Classic（預設）
+            </label>
+            <label
+              className={`flex flex-1 cursor-pointer items-center gap-2 rounded-sm border-2 px-3 py-2 text-sm ${
+                mode === 'expedition'
+                  ? 'border-amber-600 bg-amber-950/40 text-amber-200'
+                  : 'border-zinc-700 bg-zinc-950 text-stone-300'
+              }`}
+            >
+              <input
+                type="radio"
+                name="roomMode"
+                value="expedition"
+                data-testid="friends-mode-expedition"
+                checked={mode === 'expedition'}
+                onChange={() => setMode('expedition')}
+              />
+              Expedition（實驗）
+            </label>
+          </div>
+        </fieldset>
+
         <div className="flex flex-col gap-3 sm:flex-row">
           <button
             type="submit"
@@ -144,7 +185,8 @@ export default function EntryScreen({ onJoined }: Props) {
 
         <p className="flex items-center gap-2 text-xs text-stone-500">
           <Swords size={14} aria-hidden="true" />
-          只連接 127.0.0.1:3101；不會呼叫任何外部 AI 服務。
+          建立模式：{mode === 'expedition' ? 'Expedition' : 'Classic'}；只連接
+          127.0.0.1:3101，不會呼叫任何外部 AI 服務。
         </p>
       </form>
     </section>
