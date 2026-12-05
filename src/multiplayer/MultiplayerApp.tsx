@@ -3,6 +3,7 @@ import {
   ApiError,
   clearSession,
   getSnapshot,
+  isActionPermitted,
   leaveRoom,
   loadSession,
   replayRoom,
@@ -114,11 +115,30 @@ export default function MultiplayerApp({ onExit }: Props) {
         setSnapshot(null);
         setError(messageFor(caught));
       } else if (caught instanceof ApiError && caught.status === 409) {
+        let fresh: RoomSnapshot | null = null;
         try {
-          const fresh = await getSnapshot(session.roomId, session.seatId, session.token);
+          fresh = await getSnapshot(session.roomId, session.seatId, session.token);
           applySnapshot(fresh);
         } catch {
           // The polling loop will report an unrecoverable seat error.
+        }
+        if (fresh && isActionPermitted(fresh.permittedActions, type)) {
+          try {
+            const retried = await sendAction(
+              session,
+              fresh.revision,
+              crypto.randomUUID(),
+              type,
+              payload
+            );
+            applySnapshot(retried);
+            setStatus('已同步最新桌面。');
+            setError('');
+            return;
+          } catch (retryError) {
+            setError(messageFor(retryError));
+            return;
+          }
         }
         setError('桌面已更新，請依最新狀態再試一次。');
       } else {

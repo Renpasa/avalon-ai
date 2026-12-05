@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { createServer } from 'vite';
 
 const ROOT = new URL('..', import.meta.url).pathname;
 const MULTIPLAYER_DIR = join(ROOT, 'src/multiplayer');
@@ -89,4 +90,62 @@ test('friends UI keeps the bounded snapshot contract', () => {
   assert.match(multiplayerSource, /'mission'/);
   assert.match(multiplayerSource, /assassinate/);
   assert.match(multiplayerSource, /classic/);
+});
+
+test('stale-revision retry only repeats a still-legal action', async () => {
+  const server = await createServer({
+    server: { middlewareMode: true, hmr: false },
+    appType: 'custom',
+    logLevel: 'error',
+  });
+  try {
+    const api = await server.ssrLoadModule('/src/multiplayer/api.ts');
+    const actions = {
+      canPropose: false,
+      canVote: false,
+      canPlayMission: false,
+      canLake: false,
+      canAssassinate: false,
+      canConfirmRole: false,
+      canClaim: false,
+      canChat: false,
+      canReplay: false,
+      canStart: false,
+      requiredTeamSize: 2,
+      humanSeats: 2,
+      waitingFor: [],
+    };
+    const allowed = [
+      ['canConfirmRole', 'confirm-role'],
+      ['canPropose', 'propose'],
+      ['canVote', 'vote'],
+      ['canPlayMission', 'mission'],
+      ['canLake', 'lake'],
+      ['canAssassinate', 'assassinate'],
+      ['canClaim', 'claim'],
+      ['canChat', 'chat'],
+    ];
+    for (const [, type] of allowed) {
+      assert.equal(api.isActionPermitted(actions, type), false, `${type} must be blocked`);
+    }
+    for (const [permission, type] of allowed) {
+      assert.equal(
+        api.isActionPermitted({ ...actions, [permission]: true }, type),
+        true,
+        `${type} must be retried when still permitted`
+      );
+    }
+    assert.equal(api.isActionPermitted(actions, 'unknown'), false);
+  } finally {
+    await server.close();
+  }
+
+  const routerSource = readFileSync(join(MULTIPLAYER_DIR, 'MultiplayerApp.tsx'), 'utf8');
+  const apiSource = readFileSync(join(MULTIPLAYER_DIR, 'api.ts'), 'utf8');
+  assert.match(apiSource, /export function isActionPermitted/);
+  assert.match(routerSource, /isActionPermitted\(fresh\.permittedActions, type\)/);
+  assert.ok(
+    (routerSource.match(/sendAction\(/g) ?? []).length >= 2,
+    'a stale action must be retried once with a fresh revision'
+  );
 });

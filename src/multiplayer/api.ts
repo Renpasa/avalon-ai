@@ -67,6 +67,34 @@ export interface PermittedActions {
   waitingFor: string[];
 }
 
+/** Which commands a seat may still submit on a fresh snapshot. */
+export function isActionPermitted(
+  actions: PermittedActions | null | undefined,
+  type: string
+): boolean {
+  switch (type) {
+    case 'confirm-role':
+    case 'confirmRole':
+      return Boolean(actions?.canConfirmRole);
+    case 'propose':
+      return Boolean(actions?.canPropose);
+    case 'vote':
+      return Boolean(actions?.canVote);
+    case 'mission':
+      return Boolean(actions?.canPlayMission);
+    case 'lake':
+      return Boolean(actions?.canLake);
+    case 'assassinate':
+      return Boolean(actions?.canAssassinate);
+    case 'claim':
+      return Boolean(actions?.canClaim);
+    case 'chat':
+      return Boolean(actions?.canChat);
+    default:
+      return false;
+  }
+}
+
 export interface PublicClaim {
   id: string;
   round: number;
