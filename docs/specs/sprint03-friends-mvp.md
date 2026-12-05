@@ -1,26 +1,26 @@
 ---
-status: PROPOSED
+status: APPROVED_FOR_IMPLEMENTATION
 owner: Human / Shared MA Web Main
 module: Avalon friends-party MVP
 created: 2026-12-05
 updated: 2026-12-05
 supersedes: AE Goal 202 comment 7439246757 (Avalon portion)
-tickets: .hermes/tasks/ (compile proposed table below after approval, before Worker start)
+tickets: .hermes/tasks/ (compile approved table below before Worker start)
 ---
 
 # Avalon — Friends at the Round Table / Sprint 03
 
-Authority: Human correction in [Goal #202](https://github.com/Renpasa/ag-environment-config/issues/202#issuecomment-7439705521); WDev v1.24, AE master playbook blob abbd4f31815708ffb35519047dbc27ab3653470c; shared [North Star](https://docs.google.com/document/d/1EIwXGV4FgiEvr4bF9lfOYb-veGGrbj0HTInHNfJJQJY/edit). This is a proposed revised contract, not execution or merge authority. Preserve Sprint02 exact b362e5f34b4fcdcae98cae77e65dd05384d8f012 and its verdict/evidence in PR #9; this document-only commit does not repair that candidate.
+Authority: Human correction in [Goal #202](https://github.com/Renpasa/ag-environment-config/issues/202#issuecomment-7439705521); WDev v1.24, AE master playbook blob abbd4f31815708ffb35519047dbc27ab3653470c; shared [North Star](https://docs.google.com/document/d/1EIwXGV4FgiEvr4bF9lfOYb-veGGrbj0HTInHNfJJQJY/edit). Human approved this Sprint03 scope on 2026-12-05; finite execution grant recorded in AE Goal #202. No Ready/Merge, public deployment or live inference authorized. Preserve Sprint02 exact b362e5f34b4fcdcae98cae77e65dd05384d8f012 and its verdict/evidence in PR #9; this document-only commit does not repair that candidate.
 
 ## 1. User problem and outcome
 
 Friends want to play a social deduction party game together without needing a full group. AI fills missing seats as fictional medieval characters, not as the central user. First prove friends can play a complete ordinary Avalon match together; observe where waiting, dominance by talkative players and repetitive card resolution make it boring. Then test a separate, small, playable expedition variant. Do not optimize an imaginary game before experiencing its whole loop. Fun is a Human observation, not CI.
 
 ## 2. Current state
-React/Vite/TS single-client game; #9 draft has independent per-seat mock contexts and structured claims; Main verdict #7438936929 found trust endpoint lock and public acknowledgement of private certainty. No shared authoritative room, real multi-human play or live game-provider proof. Reuse engine, UI and tests. Existing master 1c9f8a4e773ea0e78c5363e788da2377b022def0; existing #9 is the single integration candidate, revised contract needs Human approval. No unrelated refactor.
+React/Vite/TS single-client game; #9 draft has independent per-seat mock contexts and structured claims; Main verdict #7438936929 found trust endpoint lock and public acknowledgement of private certainty. No shared authoritative room, real multi-human play or live game-provider proof. Reuse engine, UI and tests. Existing master 1c9f8a4e773ea0e78c5363e788da2377b022def0; existing #9 is the single integration candidate, revised contract approved by Human, subject to finite campaign gates. No unrelated refactor.
 
 ## 3. Proposed architecture delta
-Minimal same-repository Node server, using built-in HTTP and an in-memory room store for local MVP (no cloud DB, new network service/provider, public bind or paid hosting). Reuse deterministic engine; the server is the only match-state/action authority. Client sends commands; polling versioned seat-specific snapshots is sufficient for round-based baseline, optional bounded faster polling for 2D expedition, no new framework. Separate room/player capability tokens; random unguessable tokens, join code alone cannot recover another seat. Server retains game secrets, hidden AI inputs and role/card data; client receives allowed projection only. Expiry/room capacity/poll rate bounded; no logs containing tokens or secret payloads. Start/reconnect within same process; process restart persistence not required, communicate room loss. Loopback multi-browser tests; trusted LAN only with already approved access, otherwise deployment/network is separate Human gate. Mock AI in same process, explicit label; no Gemini/paid calls. Server-side authority is a material scope change, requires explicit approval.
+Minimal same-repository Node server, using built-in HTTP and an in-memory room store for local MVP (no cloud DB, new network service/provider, public bind or paid hosting). Reuse deterministic engine; the server is the only match-state/action authority. Client sends commands; polling versioned seat-specific snapshots is sufficient for round-based baseline, optional bounded faster polling for 2D expedition, no new framework. Separate room/player capability tokens; random unguessable tokens, join code alone cannot recover another seat. Server retains game secrets, hidden AI inputs and role/card data; client receives allowed projection only. Expiry/room capacity/poll rate bounded; no logs containing tokens or secret payloads. Start/reconnect within same process; process restart persistence not required, communicate room loss. Loopback multi-browser tests; trusted LAN only with already approved access, otherwise deployment/network is separate Human gate. Mock AI in same process, explicit label; no Gemini/paid calls. Server-side local-only authority is approved within this bounded contract; no public network or new service authority.
 
 ## 4. Screen & interaction contract (wireframes, not finished design)
 
@@ -65,10 +65,10 @@ Automatable negative cases freeze exact filenames/commands in candidate before c
 Preserve #9 previous commit/evidence; new docs-only head invalidates any old exact-head approval, previous defect remains. Keep classic mode as default comparison, no change to existing core win rules. Existing mock/no-key single-client path may remain as practice mode, not multiplayer proof. New room protocol local-only, no migration. Document how to start both client/server and known limitations; after acceptance update README architecture, not before.
 
 ## 10. Risk / Human gates
-G0 Human approves this spec + finite Go route + server/local test architecture; no prior direction alone approves implementation. G1 internal mechanical A01-A05 gate before variant, no routine Human relay. G2 playtest: Human/actual friends decide fun and balance; can prepare/run bounded variant after internal baseline, mark human feedback UNKNOWN if unavailable. G3 exact-head independent review and Human Ready/Merge; public hosting/live provider separate. If risk requires executed different-family review and unavailable, park REVIEW_PENDING. Stop affected lane for architecture conflicts, secret/privacy defect, exhausted repair/route/quota/time, or actual completed AC; no unapproved fallback. No paid services or credentials.
+G0 Human approved this spec + finite Go route + server/local test architecture; refer Goal #202 approval receipt. G1 internal mechanical A01-A05 gate before variant, no routine Human relay. G2 playtest: Human/actual friends decide fun and balance; can prepare/run bounded variant after internal baseline, mark human feedback UNKNOWN if unavailable. G3 exact-head independent review and Human Ready/Merge; public hosting/live provider separate. If risk requires executed different-family review and unavailable, park REVIEW_PENDING. Stop affected lane for architecture conflicts, secret/privacy defect, exhausted repair/route/quota/time, or actual completed AC; no unapproved fallback. No paid services or credentials.
 
-## 11. Proposed ordered ticket form
-All PROPOSED until G0. One integration PR #9, no new per-ticket PR. Parent compiles .hermes/tasks/<id>.md with exact checks/ownership before dispatch; no duplicate full ticket text in issue. Use existing wdev-route, implement-spec, test-first and modern web guidance only when relevant (Parent resolves installed skill names).
+## 11. Approved ordered ticket form
+G0 approved; Parent compiles exact tests and canonical ticket files before marking eligible tickets READY under the approved scope. One integration PR #9, no new per-ticket PR. Parent compiles .hermes/tasks/<id>.md with exact checks/ownership before dispatch; no duplicate full ticket text in issue. Use existing wdev-route, implement-spec, test-first and modern web guidance only when relevant (Parent resolves installed skill names).
 | Ticket | Owns AC | Depends | Allowed seam | Completion |
 |---|---|---|---|---|
 | AV-01 Mechanism | A01 | G0 | existing engine/tests | [ ] negative case + rules pass |
