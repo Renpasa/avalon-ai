@@ -16,9 +16,9 @@ import { personaForSeat } from './persona';
 // ── Helpers ────────────────────────────────────────────
 
 /** Fisher-Yates shuffle (in-place, returns same ref) */
-function shuffle<T>(arr: T[]): T[] {
+function shuffle<T>(arr: T[], random: () => number): T[] {
   for (let i = arr.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = Math.floor(random() * (i + 1));
     [arr[i], arr[j]] = [arr[j], arr[i]];
   }
   return arr;
@@ -89,7 +89,7 @@ export function getSlotStatus(playerCount: number, selected: Role[]): SlotStatus
  * 4. Shuffle the pool, assign to seats.
  * 5. Compute visibility for each player.
  */
-export function assignRoles(config: GameConfig): Player[] {
+export function assignRoles(config: GameConfig, random: () => number = Math.random): Player[] {
   const { playerCount, specialRoles, humanPlayerIndex } = config;
   const comp = TEAM_COMPOSITION[playerCount];
   if (!comp) throw new Error(`Invalid player count: ${playerCount}`);
@@ -110,7 +110,7 @@ export function assignRoles(config: GameConfig): Player[] {
     );
   }
 
-  shuffle(rolePool);
+  shuffle(rolePool, random);
 
   // Create players
   const players: Player[] = rolePool.map((role, idx) => ({

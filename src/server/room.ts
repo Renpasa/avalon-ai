@@ -44,6 +44,7 @@ import {
   resolveExpeditionMission,
   restoreInjuriesAtBoundary,
   type ExpeditionResult,
+  type ExpeditionRules,
   type ExpeditionState,
   type ExpeditionView,
 } from './expedition';
@@ -157,6 +158,12 @@ export interface RoomStoreOptions {
   rateLimitMax?: number;
   rateLimitWindowMs?: number;
   llm?: LlmManager;
+  /** Deterministic seam for role assignment and the initial leader. */
+  random?: () => number;
+  /** Test-only expedition rules seam; omitted values are exact R0 defaults. */
+  expeditionRules?: Partial<ExpeditionRules>;
+  /** Lake control; defaults to enabled, matching R0. */
+  useLakeOfAvalon?: boolean;
 }
 
 interface InternalRoom {
@@ -525,6 +532,9 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
   const rateLimitMax = options.rateLimitMax ?? 20;
   const rateLimitWindowMs = options.rateLimitWindowMs ?? 10_000;
   const llm = options.llm ?? new LlmManager({ mode: 'mock', mockDelayMs: 0 });
+  const random = options.random ?? Math.random;
+  const expeditionRules = options.expeditionRules;
+  const useLakeOfAvalon = options.useLakeOfAvalon ?? true;
 
   const rooms = new Map<string, InternalRoom>();
   const codes = new Map<string, string>();
@@ -595,7 +605,7 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
       playerCount: 5,
       specialRoles: ['merlin', 'assassin'],
       humanPlayerIndex: 0,
-      useLakeOfAvalon: true,
+      useLakeOfAvalon,
     };
   }
 
@@ -603,7 +613,7 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
     room.generation += 1;
     room.actionResponses.clear();
     room.inFlight.clear();
-    const players = assignRoles(configFor());
+    const players = assignRoles(configFor(), random);
     const seats = [...room.seats].sort((a, b) => a.id - b.id);
 
     for (const seat of seats) {
@@ -614,7 +624,7 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
     }
 
     room.players = players;
-    room.state = createInitialGameState(configFor(), players);
+    room.state = createInitialGameState(configFor(), players, random);
     room.ballot = null;
     room.mission = null;
     room.expedition = null;
@@ -663,7 +673,7 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
     }
     const sideOf = (seatId: number): Side =>
       room.players.find((player) => player.id === seatId)?.side ?? 'good';
-    room.expedition = createExpedition(state.matchId, state.round, team, sideOf);
+    room.expedition = createExpedition(state.matchId, state.round, team, sideOf, expeditionRules);
     // Injuries remain visible while the seat sits this expedition out; they
     // expire when the expedition returns to council (finalizeExpedition).
   }

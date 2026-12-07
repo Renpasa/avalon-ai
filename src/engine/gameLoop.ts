@@ -37,8 +37,12 @@ export function matchIdOf(state: GameState): string {
   return state.matchId;
 }
 
-export function createInitialGameState(config: GameConfig, players: Player[]): GameState {
-  const leaderIndex = Math.floor(Math.random() * config.playerCount);
+export function createInitialGameState(
+  config: GameConfig,
+  players: Player[],
+  random: () => number = Math.random
+): GameState {
+  const leaderIndex = Math.floor(random() * config.playerCount);
 
   return {
     matchId: nextMatchId(),

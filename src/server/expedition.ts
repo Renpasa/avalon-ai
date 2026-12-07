@@ -22,6 +22,46 @@ export const EXPEDITION_GUARDIAN_RANGE = 2;
 export const EXPEDITION_OBJECTIVE = Object.freeze({ x: 6, y: 2 });
 export const EXPEDITION_GUARDIAN_START = Object.freeze({ x: 4, y: 2 });
 
+/** Default R0 rules; the constants above remain the single source of truth. */
+export interface ExpeditionRules {
+  readonly playerHp: number;
+  readonly ap: number;
+  readonly attackCooldown: number;
+  readonly guardianHp: number;
+  readonly guardianRange: number;
+  readonly maxTurns: number;
+}
+
+export const EXPEDITION_R0_RULES: ExpeditionRules = Object.freeze({
+  playerHp: EXPEDITION_HP,
+  ap: EXPEDITION_AP,
+  attackCooldown: EXPEDITION_ATTACK_COOLDOWN,
+  guardianHp: EXPEDITION_GUARDIAN_HP,
+  guardianRange: EXPEDITION_GUARDIAN_RANGE,
+  maxTurns: EXPEDITION_MAX_TURNS,
+});
+
+export function normalizeExpeditionRules(
+  overrides: Partial<ExpeditionRules> = {}
+): ExpeditionRules {
+  const rules: ExpeditionRules = { ...EXPEDITION_R0_RULES, ...overrides };
+  for (const value of [
+    rules.playerHp,
+    rules.ap,
+    rules.guardianHp,
+    rules.guardianRange,
+    rules.maxTurns,
+  ]) {
+    if (!Number.isInteger(value) || value < 1) {
+      throw new ExpeditionError('ACTION_INVALID', 'Expedition rule values must be positive integers');
+    }
+  }
+  if (!Number.isInteger(rules.attackCooldown) || rules.attackCooldown < 0) {
+    throw new ExpeditionError('ACTION_INVALID', 'Expedition cooldown must be a non-negative integer');
+  }
+  return Object.freeze(rules);
+}
+
 export const EXPEDITION_RETURN_NOTE =
   'Private expedition events are not public proof; this result lists only the outcome, turns and injured seats. 私人遭遇事件不是公開證據。';
 
@@ -91,6 +131,7 @@ export interface ExpeditionState {
   readonly team: readonly number[];
   readonly turn: number;
   readonly maxTurns: number;
+  readonly rules: ExpeditionRules;
   readonly status: ExpeditionStatus;
   readonly reason: ExpeditionEndReason | null;
   readonly participants: Readonly<Record<number, ExpeditionParticipant>>;
@@ -293,15 +334,18 @@ function appendEvent(events: readonly ExpeditionEvent[], event: ExpeditionEvent)
   return next.length > MAX_EVENTS ? next.slice(next.length - MAX_EVENTS) : next;
 }
 
-function participantView(entry: ExpeditionParticipant): ExpeditionParticipantView {
+function participantView(
+  entry: ExpeditionParticipant,
+  rules: ExpeditionRules
+): ExpeditionParticipantView {
   return {
     seatId: entry.seatId,
     x: entry.x,
     y: entry.y,
     hp: entry.hp,
-    maxHp: EXPEDITION_HP,
+    maxHp: rules.playerHp,
     ap: entry.ap,
-    maxAp: EXPEDITION_AP,
+    maxAp: rules.ap,
     down: entry.hp <= 0,
     cooldown: entry.cooldown,
   };
@@ -338,8 +382,10 @@ export function createExpedition(
   matchId: string,
   round: number,
   teamIds: readonly number[],
-  sideOf: (seatId: number) => Side
+  sideOf: (seatId: number) => Side,
+  ruleOverrides: Partial<ExpeditionRules> = {}
 ): ExpeditionState {
+  const rules = normalizeExpeditionRules(ruleOverrides);
   if (typeof matchId !== 'string' || matchId.length === 0) {
     throw new ExpeditionError('ACTION_INVALID', 'A non-empty match identity is required');
   }
@@ -373,8 +419,8 @@ export function createExpedition(
       side,
       x: spawn.x,
       y: spawn.y,
-      hp: EXPEDITION_HP,
-      ap: EXPEDITION_AP,
+      hp: rules.playerHp,
+      ap: rules.ap,
       cooldown: 0,
     };
     events.push({
@@ -392,7 +438,8 @@ export function createExpedition(
     round,
     team,
     turn: 1,
-    maxTurns: EXPEDITION_MAX_TURNS,
+    maxTurns: rules.maxTurns,
+    rules,
     status: 'active',
     reason: null,
     participants,
@@ -400,8 +447,8 @@ export function createExpedition(
     guardian: {
       x: EXPEDITION_GUARDIAN_START.x,
       y: EXPEDITION_GUARDIAN_START.y,
-      hp: ambush ? EXPEDITION_GUARDIAN_HP : 0,
-      maxHp: ambush ? EXPEDITION_GUARDIAN_HP : 0,
+      hp: ambush ? rules.guardianHp : 0,
+      maxHp: ambush ? rules.guardianHp : 0,
       stagger: 0,
     },
     objective: { x: EXPEDITION_OBJECTIVE.x, y: EXPEDITION_OBJECTIVE.y },
@@ -439,7 +486,7 @@ export function expeditionViewFor(state: ExpeditionState, seatId: number): Exped
   if (!state.team.includes(seatId)) return null;
   const self = state.participants[seatId];
   if (!self) return null;
-  const selfView = participantView(self);
+  const selfView = participantView(self, state.rules);
   const canAct = state.status === 'active' && self.hp > 0 && self.ap > 0;
   const teammateIds = adjacentTeammates(state, seatId);
   const hostileSeatIds = hostileSeatIdsOf(state.events);
@@ -462,7 +509,7 @@ export function expeditionViewFor(state: ExpeditionState, seatId: number): Exped
       hp: state.guardian.hp,
       maxHp: state.guardian.maxHp,
     },
-    participants: state.team.map((id) => participantView(state.participants[id])),
+    participants: state.team.map((id) => participantView(state.participants[id], state.rules)),
     events: state.events.slice(-40).map((event) => ({ ...event })),
     self: { ...selfView, canAct },
     legalMoves: legalMovesFor(state, seatId),
@@ -603,7 +650,8 @@ function resolveGuardianTurn(
   turn: number,
   guardian: ExpeditionGuardian,
   participants: Record<number, ExpeditionParticipant>,
-  events: readonly ExpeditionEvent[]
+  events: readonly ExpeditionEvent[],
+  guardianRange: number
 ): {
   guardian: ExpeditionGuardian;
   participants: Record<number, ExpeditionParticipant>;
@@ -631,7 +679,7 @@ function resolveGuardianTurn(
   const candidates = Object.values(participants)
     .filter(
       (entry) =>
-        entry.hp > 0 && manhattan(entry, guardian) <= EXPEDITION_GUARDIAN_RANGE
+        entry.hp > 0 && manhattan(entry, guardian) <= guardianRange
     )
     .sort(
       (a, b) =>
@@ -667,6 +715,7 @@ function finishTurn(
   state: {
     turn: number;
     maxTurns: number;
+    rules: ExpeditionRules;
     participants: Record<number, ExpeditionParticipant>;
     guardian: ExpeditionGuardian;
     events: readonly ExpeditionEvent[];
@@ -683,7 +732,8 @@ function finishTurn(
     state.turn,
     state.guardian,
     state.participants,
-    state.events
+    state.events,
+    state.rules.guardianRange
   );
   const participants = guardianResult.participants;
   const guardian = guardianResult.guardian;
@@ -731,7 +781,7 @@ function finishTurn(
             x: entry.x,
             y: entry.y,
             hp: entry.hp,
-            ap: EXPEDITION_AP,
+            ap: state.rules.ap,
             cooldown: Math.max(0, entry.cooldown - 1),
           };
   }
@@ -820,7 +870,7 @@ export function applyExpeditionAction(
         throw new ExpeditionError('COOLDOWN', 'That seat must wait before attacking again');
       }
       guardian = { ...guardian, hp: Math.max(0, guardian.hp - 1) };
-      nextActor.cooldown = EXPEDITION_ATTACK_COOLDOWN;
+      nextActor.cooldown = state.rules.attackCooldown;
       events = appendEvent(events, {
         turn: state.turn,
         kind: 'attack',
@@ -861,7 +911,7 @@ export function applyExpeditionAction(
       }
       const damaged = applyDamage(participants, targetId, 1);
       participants[targetId] = damaged.participants[targetId];
-      nextActor.cooldown = EXPEDITION_ATTACK_COOLDOWN;
+      nextActor.cooldown = state.rules.attackCooldown;
       events = appendEvent(events, {
         turn: state.turn,
         kind: 'attack',
@@ -951,6 +1001,7 @@ export function applyExpeditionAction(
       const finished = finishTurn({
         turn: state.turn,
         maxTurns: state.maxTurns,
+        rules: state.rules,
         participants,
         guardian,
         events,
