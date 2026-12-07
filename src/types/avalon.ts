@@ -79,11 +79,43 @@ export const TEAM_COMPOSITION: Record<number, { good: number; evil: number }> = 
 };
 
 // ── Game Config ────────────────────────────────────────
+/**
+ * Research-only casualty handling. Omitted on every live path, so the R0
+ * `temporary` default is unchanged.
+ */
+export type CasualtyRegime = 'temporary' | 'lasting' | 'elimination';
+
+/**
+ * Research-only victory candidates. `classic` plus the four bounded variants
+ * described in `research/variant-rules-20261207.md`; omitted is R0 classic.
+ */
+export type VictoryRule =
+  | 'classic'
+  | 'casualty_aware'
+  | 'no_assassination'
+  | 'short_2_of_5';
+
+/** Explicit research variant. Never inferred from live settings. */
+export interface VariantRules {
+  readonly casualty: CasualtyRegime;
+  readonly victory: VictoryRule;
+}
+
+/** Research-only role split; classic tables still use TEAM_COMPOSITION. */
+export interface RoleComposition {
+  readonly good: number;
+  readonly evil: number;
+}
+
 export interface GameConfig {
   playerCount: number;              // 5-10
   specialRoles: Role[];             // toggled special roles
   humanPlayerIndex: number;         // which seat is the human
   useLakeOfAvalon: boolean;         // 湖中女神
+  /** Research-only override; omitted means TEAM_COMPOSITION[playerCount]. */
+  roleComposition?: RoleComposition;
+  /** Research-only rules; omitted means the live R0 rules. */
+  variant?: VariantRules;
 }
 
 // ── Visibility result ──────────────────────────────────

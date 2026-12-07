@@ -146,9 +146,11 @@ export function applyPublicClaimToTrustMatrix(
 
 export function aiProposeTeam(state: GameState, leaderId: number, countToPick: number): number[] {
   const viewerTrust = state.trustMatrix?.[leaderId] ?? [];
+  const eliminated = new Set(state.eliminatedSeats ?? []);
 
   const sortedByTrust = viewerTrust
     .map((score, id) => ({ id, score: score ?? 0.5 }))
+    .filter((entry) => !eliminated.has(entry.id))
     .sort((a, b) => b.score - a.score || a.id - b.id);
 
   return sortedByTrust.slice(0, countToPick).map((entry) => entry.id);
@@ -217,13 +219,23 @@ export function aiAssassinate(
   );
 
   const candidates = players
-    .filter((p) => p.id !== assassin.id && !knownAllies.has(p.id))
+    .filter(
+      (p) =>
+        p.id !== assassin.id &&
+        !knownAllies.has(p.id) &&
+        !(_state.eliminatedSeats ?? []).includes(p.id)
+    )
     .map((p) => p.id)
     .sort((a, b) => a - b);
 
   if (candidates.length === 0) {
     // Every other seat is a known ally: any non-self target is still legal.
-    return players.filter((p) => p.id !== assassin.id).map((p) => p.id).sort((a, b) => a - b)[0] ?? -1;
+    return players
+      .filter(
+        (p) => p.id !== assassin.id && !(_state.eliminatedSeats ?? []).includes(p.id)
+      )
+      .map((p) => p.id)
+      .sort((a, b) => a - b)[0] ?? -1;
   }
 
   const index = Math.min(candidates.length - 1, Math.floor(persona.boldness * candidates.length));

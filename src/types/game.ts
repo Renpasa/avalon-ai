@@ -67,6 +67,11 @@ export interface GameState {
   // End game
   winner: Side | null;
 
+  /** Research-only spectator seats. Empty on every live R0 path. */
+  eliminatedSeats: number[];
+  /** Research-only terminal cause, e.g. `unable_to_field`. Null on R0. */
+  endReason: string | null;
+
   // Milestone 3: AI Memory & Logs
   gameHistory: GameActionEvent[];
   trustMatrix: number[][]; // [viewerId][targetId] -> 0.0 to 1.0
@@ -120,6 +125,8 @@ export interface PublicSnapshot {
   readonly lakeHistory: readonly number[];
   readonly missionResults: readonly MissionResult[];
   readonly winner: Side | null;
+  readonly eliminatedSeats: readonly number[];
+  readonly endReason: string | null;
   readonly history: readonly GameActionEvent[];
   readonly chat: readonly { readonly senderId: number | 'system'; readonly text: string }[];
   readonly publicClaims: readonly PublicClaim[];

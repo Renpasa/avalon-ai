@@ -76,6 +76,8 @@ export function createPublicSnapshot(state: GameState, players: Player[]): Publi
     lakeHistory: Object.freeze([...state.lakeHistory]),
     missionResults: Object.freeze([...state.missionResults]),
     winner: state.winner,
+    eliminatedSeats: Object.freeze([...(state.eliminatedSeats ?? [])]),
+    endReason: state.endReason ?? null,
     history: Object.freeze(state.gameHistory.map(freezeEvent)),
     chat: Object.freeze(
       state.chatHistory.slice(-8).map((message) =>

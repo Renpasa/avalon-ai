@@ -1,10 +1,21 @@
-import type { GameConfig, Player, Role, Side } from '../types/avalon';
+import type {
+  CasualtyRegime,
+  GameConfig,
+  Player,
+  Role,
+  RoleComposition,
+  Side,
+  VictoryRule,
+} from '../types/avalon';
 import { ROLE_LABELS } from '../types/avalon';
 import type { GameState, PrivateFact } from '../types/game';
 import { MISSION_SIZES } from '../types/game';
 import { assignRoles } from '../engine/setup';
 import {
   createInitialGameState,
+  eliminateSeats,
+  finishGame,
+  legalAssassinationTargets,
   proposeTeam,
   recordPublicClaim,
 } from '../engine/gameLoop';
@@ -34,6 +45,7 @@ import {
 import { LlmManager, type LlmOutcome } from '../engine/LlmManager';
 import {
   ExpeditionError,
+  applyCasualtyRegime,
   applyExpeditionAction,
   buildExpeditionResult,
   chooseExpeditionAction,
@@ -42,7 +54,7 @@ import {
   expeditionViewFor,
   publicExpeditionStatus,
   resolveExpeditionMission,
-  restoreInjuriesAtBoundary,
+  resolveFielding,
   type ExpeditionResult,
   type ExpeditionRules,
   type ExpeditionState,
@@ -164,6 +176,18 @@ export interface RoomStoreOptions {
   expeditionRules?: Partial<ExpeditionRules>;
   /** Lake control; defaults to enabled, matching R0. */
   useLakeOfAvalon?: boolean;
+  /**
+   * Research-only room-local rules. Omitted values reproduce R0 exactly.
+   * `playerCount` also fixes the seat count, AI fill and mission sizes.
+   */
+  variant?: RoomVariantOptions;
+}
+
+export interface RoomVariantOptions {
+  playerCount?: number;
+  roleComposition?: RoleComposition;
+  casualtyRegime?: CasualtyRegime;
+  victoryRule?: VictoryRule;
 }
 
 interface InternalRoom {
@@ -365,10 +389,13 @@ function permittedActions(
   const isHuman = seat.kind === 'human';
   const gamePhase = state?.phase ?? null;
   const selfExpedition = room.expedition?.participants[seat.id] ?? null;
+  const spectator = (state?.eliminatedSeats ?? []).includes(seat.id);
+  const canActAsHuman = isHuman && !spectator;
+  const missionSizes = MISSION_SIZES[room.players.length];
 
   const requiredTeamSize =
-    state && gamePhase === 'proposing' && MISSION_SIZES[5]
-      ? MISSION_SIZES[5][state.round] ?? null
+    state && gamePhase === 'proposing' && missionSizes
+      ? missionSizes[state.round] ?? null
       : null;
 
   let waitingFor: string[] = [];
@@ -389,18 +416,18 @@ function permittedActions(
 
   return {
     canPropose:
-      isHuman &&
+      canActAsHuman &&
       room.phase === 'playing' &&
       gamePhase === 'proposing' &&
       state?.leaderIndex === seat.id,
     canVote:
-      isHuman &&
+      canActAsHuman &&
       room.phase === 'playing' &&
       gamePhase === 'voting' &&
       room.ballot !== null &&
       !Object.prototype.hasOwnProperty.call(room.ballot.submissions, String(seat.id)),
     canPlayMission:
-      isHuman &&
+      canActAsHuman &&
       room.phase === 'playing' &&
       gamePhase === 'mission' &&
       room.expedition === null &&
@@ -408,15 +435,18 @@ function permittedActions(
       room.mission.team.includes(seat.id) &&
       !Object.prototype.hasOwnProperty.call(room.mission.submissions, String(seat.id)),
     canLake:
-      isHuman && room.phase === 'playing' && gamePhase === 'lake' && state?.lakeHolder === seat.id,
+      canActAsHuman &&
+      room.phase === 'playing' &&
+      gamePhase === 'lake' &&
+      state?.lakeHolder === seat.id,
     canAssassinate:
-      isHuman &&
+      canActAsHuman &&
       room.phase === 'playing' &&
       gamePhase === 'assassination' &&
       player?.role === 'assassin',
     canConfirmRole: isHuman && room.phase === 'reveal' && !seat.confirmed,
-    canClaim: isHuman && room.phase === 'playing',
-    canChat: isHuman && room.phase === 'playing',
+    canClaim: canActAsHuman && room.phase === 'playing',
+    canChat: canActAsHuman && room.phase === 'playing',
     canReplay: isHuman && room.phase === 'finished' && seat.id === room.hostSeat,
     canStart: isHuman && room.phase === 'lobby' && seat.id === room.hostSeat && allReady,
     requiredTeamSize,
@@ -425,7 +455,7 @@ function permittedActions(
     ...(room.mode === 'expedition'
       ? {
           canExpedition:
-            isHuman &&
+            canActAsHuman &&
             room.phase === 'playing' &&
             gamePhase === 'mission' &&
             room.expedition?.status === 'active' &&
@@ -528,13 +558,24 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
   const now = options.now ?? (() => Date.now());
   const roomTtlMs = options.roomTtlMs ?? DEFAULT_TTL_MS;
   const maxRooms = options.maxRooms ?? DEFAULT_MAX_ROOMS;
-  const maxSeats = options.maxSeats ?? DEFAULT_MAX_SEATS;
+  const variant = options.variant;
+  const playerCount = variant?.playerCount ?? options.maxSeats ?? DEFAULT_MAX_SEATS;
+  if (!Number.isInteger(playerCount) || playerCount < 5 || playerCount > 10) {
+    throw new RoomError(400, 'INVALID_SEATS', 'Player count must be an integer in 5..10');
+  }
+  if (options.maxSeats !== undefined && options.maxSeats !== playerCount) {
+    throw new RoomError(400, 'INVALID_SEATS', 'maxSeats must equal the configured player count');
+  }
+  const maxSeats = playerCount;
   const rateLimitMax = options.rateLimitMax ?? 20;
   const rateLimitWindowMs = options.rateLimitWindowMs ?? 10_000;
   const llm = options.llm ?? new LlmManager({ mode: 'mock', mockDelayMs: 0 });
   const random = options.random ?? Math.random;
   const expeditionRules = options.expeditionRules;
   const useLakeOfAvalon = options.useLakeOfAvalon ?? true;
+  const casualtyRegime: CasualtyRegime = variant?.casualtyRegime ?? 'temporary';
+  const victoryRule: VictoryRule = variant?.victoryRule ?? 'classic';
+  const researchRules = variant !== undefined;
 
   const rooms = new Map<string, InternalRoom>();
   const codes = new Map<string, string>();
@@ -602,10 +643,14 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
 
   function configFor(): GameConfig {
     return {
-      playerCount: 5,
+      playerCount,
       specialRoles: ['merlin', 'assassin'],
       humanPlayerIndex: 0,
       useLakeOfAvalon,
+      ...(variant?.roleComposition ? { roleComposition: variant.roleComposition } : {}),
+      ...(researchRules
+        ? { variant: { casualty: casualtyRegime, victory: victoryRule } }
+        : {}),
     };
   }
 
@@ -641,15 +686,20 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
     if (room.mode !== 'expedition' || !room.state || room.state.phase !== 'proposing') {
       return;
     }
-    const required = MISSION_SIZES[5]?.[room.state.round];
+    const required = MISSION_SIZES[playerCount]?.[room.state.round];
     if (!required) return;
-    const boundary = restoreInjuriesAtBoundary(
-      room.injuredSeats,
-      room.seats.map((entry) => entry.id),
-      required
-    );
-    if (boundary.restoredSeats.length > 0) {
-      room.injuredSeats = new Set(boundary.injuredSeats);
+    const fielding = resolveFielding({
+      allSeats: room.seats.map((entry) => entry.id),
+      injuredSeats: room.injuredSeats,
+      eliminatedSeats: room.state.eliminatedSeats,
+      requiredTeamSize: required,
+      casualty: casualtyRegime,
+    });
+    room.injuredSeats = new Set(fielding.injuredSeats);
+    if (!researchRules) return;
+    if (fielding.unableToField) {
+      room.state = finishGame(room.state, 'evil', 'unable_to_field');
+      room.phase = 'finished';
     }
   }
 
@@ -658,14 +708,16 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
     if (!state || state.phase !== 'mission') {
       throw new RoomError(423, 'PHASE_LOCKED', 'Not in the mission phase');
     }
-    const required = MISSION_SIZES[5]?.[state.round];
+    const required = MISSION_SIZES[playerCount]?.[state.round];
     if (required) {
-      const boundary = restoreInjuriesAtBoundary(
-        room.injuredSeats,
-        room.seats.map((entry) => entry.id),
-        required
-      );
-      room.injuredSeats = new Set(boundary.injuredSeats);
+      const fielding = resolveFielding({
+        allSeats: room.seats.map((entry) => entry.id),
+        injuredSeats: room.injuredSeats,
+        eliminatedSeats: state.eliminatedSeats,
+        requiredTeamSize: required,
+        casualty: casualtyRegime,
+      });
+      room.injuredSeats = new Set(fielding.injuredSeats);
     }
     const team = [...state.proposedTeam];
     if (team.some((seatId) => room.injuredSeats.has(seatId))) {
@@ -686,9 +738,15 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
       expedition,
       (seatId) => room.seats.find((entry) => entry.id === seatId)?.name ?? `座位 ${seatId + 1}`
     );
-    room.injuredSeats = new Set(outcome?.injuredSeatIds ?? []);
+    const injured = outcome?.injuredSeatIds ?? [];
+    const application = applyCasualtyRegime(casualtyRegime, room.injuredSeats, injured);
+    room.injuredSeats = new Set(application.injuredSeats);
+    let nextState = room.state;
+    if (application.eliminatedSeats.length > 0) {
+      nextState = eliminateSeats(nextState, application.eliminatedSeats);
+    }
     room.state = resolveExpeditionMission(
-      room.state,
+      nextState,
       expedition,
       room.players,
       configFor()
@@ -732,9 +790,10 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
   }
 
   function expeditionAiTeam(room: InternalRoom, leaderId: number, required: number): number[] {
+    const eliminated = new Set(room.state?.eliminatedSeats ?? []);
     const eligible = room.seats
       .map((entry) => entry.id)
-      .filter((seatId) => !room.injuredSeats.has(seatId));
+      .filter((seatId) => !eliminated.has(seatId) && !room.injuredSeats.has(seatId));
     const ranked = aiProposeTeam(room.state!, leaderId, eligible.length);
     const team = ranked.filter((seatId) => eligible.includes(seatId)).slice(0, required);
     for (const seatId of eligible) {
@@ -778,9 +837,13 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
 
       if (state.phase === 'proposing') {
         ensureExpeditionEligibility(room);
+        if (room.phase !== 'playing' || !room.state) {
+          finishIfDone(room);
+          return;
+        }
         const leader = players.find((entry) => entry.id === state.leaderIndex);
         if (!leader?.isAI) return;
-        const required = MISSION_SIZES[5]?.[state.round] ?? 2;
+        const required = MISSION_SIZES[playerCount]?.[state.round] ?? 2;
         await aiSpeak(room, leader.id, 'propose');
         const team =
           room.mode === 'expedition'
@@ -796,6 +859,7 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
         }
         for (const player of players) {
           if (!player.isAI) continue;
+          if ((state.eliminatedSeats ?? []).includes(player.id)) continue;
           if (Object.prototype.hasOwnProperty.call(room.ballot.submissions, String(player.id))) {
             continue;
           }
@@ -828,6 +892,7 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
         if (!room.mission) room.mission = openMissionRound(state, players);
         for (const player of players) {
           if (!player.isAI || !room.mission.team.includes(player.id)) continue;
+          if ((state.eliminatedSeats ?? []).includes(player.id)) continue;
           if (Object.prototype.hasOwnProperty.call(room.mission.submissions, String(player.id))) {
             continue;
           }
@@ -853,7 +918,8 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
           (entry) =>
             entry.id !== holder.id &&
             !state.lakeHistory.includes(entry.id) &&
-            entry.id !== state.lakeHolder
+            entry.id !== state.lakeHolder &&
+            !(state.eliminatedSeats ?? []).includes(entry.id)
         );
         if (!target) return;
         room.state = inspectPlayer(room.state, target.id, players, holder.id).newState;
@@ -862,8 +928,21 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
       }
 
       if (state.phase === 'assassination') {
-        const assassin = players.find((entry) => entry.role === 'assassin');
-        if (!assassin?.isAI) return;
+        const assassin = players.find(
+          (entry) =>
+            entry.role === 'assassin' && !(state.eliminatedSeats ?? []).includes(entry.id)
+        );
+        if (!assassin) {
+          room.state = finishGame(room.state, 'good', 'assassin_dead');
+          finishIfDone(room);
+          continue;
+        }
+        if (legalAssassinationTargets(room.state, players).length === 0) {
+          room.state = finishGame(room.state, 'good', 'no_assassination_target');
+          finishIfDone(room);
+          continue;
+        }
+        if (!assassin.isAI) return;
         await aiSpeak(room, assassin.id, 'assassinate');
         const target = aiAssassinate(room.state, assassin, players, assassin.persona);
         room.state = resolveAssassination(room.state, target, players, assassin.id);
@@ -888,6 +967,13 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
         ? (rawPayload as Record<string, unknown>)
         : {};
     const type = typeof input.type === 'string' ? input.type : '';
+
+    if (
+      (room.state.eliminatedSeats ?? []).includes(seat.id) &&
+      ['propose', 'vote', 'mission', 'lake', 'assassinate', 'claim', 'chat'].includes(type)
+    ) {
+      throw new RoomError(403, 'ACTOR_MISMATCH', 'Eliminated seats may only spectate');
+    }
 
     try {
       switch (type) {

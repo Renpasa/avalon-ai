@@ -31,6 +31,12 @@ export function inspectPlayer(
   if (state.lakeHistory.includes(targetId) || targetId === state.lakeHolder) {
     throw new RulesError('TARGET_INVALID', 'Invalid lake target'); // already inspected or self
   }
+  if ((state.eliminatedSeats ?? []).includes(targetId)) {
+    throw new RulesError('TARGET_INVALID', 'Eliminated seats cannot be inspected');
+  }
+  if ((state.eliminatedSeats ?? []).includes(actorId)) {
+    throw new RulesError('ACTOR', 'Eliminated seats cannot hold the Lake');
+  }
 
   const target = players.find((p) => p.id === targetId);
   if (!target) throw new RulesError('TARGET_INVALID', 'Player not found');

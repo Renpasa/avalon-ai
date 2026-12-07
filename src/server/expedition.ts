@@ -575,6 +575,62 @@ export interface BoundaryInjuryResult {
   readonly eligibleSeats: readonly number[];
 }
 
+export interface FieldingResult extends BoundaryInjuryResult {
+  readonly unableToField: boolean;
+}
+
+/**
+ * Research-only fielding seam. `temporary` keeps the R0 restore rule;
+ * `lasting` and `elimination` never restore a casualty automatically.
+ */
+export function resolveFielding(input: {
+  readonly allSeats: readonly number[];
+  readonly injuredSeats: Iterable<number>;
+  readonly eliminatedSeats?: Iterable<number>;
+  readonly requiredTeamSize: number;
+  readonly casualty: 'temporary' | 'lasting' | 'elimination';
+}): FieldingResult {
+  const eliminated = new Set(input.eliminatedSeats ?? []);
+  const roster = input.allSeats.filter((seatId) => !eliminated.has(seatId));
+  if (input.casualty === 'temporary') {
+    const boundary = restoreInjuriesAtBoundary(
+      input.injuredSeats,
+      roster,
+      input.requiredTeamSize
+    );
+    return { ...boundary, unableToField: boundary.eligibleSeats.length < input.requiredTeamSize };
+  }
+  const injured = sortedSeats(
+    [...input.injuredSeats].filter((seatId) => roster.includes(seatId))
+  );
+  const eligible = roster.filter((seatId) => !injured.includes(seatId));
+  return {
+    injuredSeats: injured,
+    restoredSeats: [],
+    eligibleSeats: eligible,
+    unableToField: eligible.length < input.requiredTeamSize,
+  };
+}
+
+/** Research-only casualty application; temporary is the live R0 default. */
+export function applyCasualtyRegime(
+  casualty: 'temporary' | 'lasting' | 'elimination',
+  previousInjured: Iterable<number>,
+  injuredSeatIds: readonly number[]
+): { injuredSeats: number[]; eliminatedSeats: number[] } {
+  const injured = sortedSeats(injuredSeatIds);
+  if (casualty === 'lasting') {
+    return {
+      injuredSeats: sortedSeats([...previousInjured, ...injured]),
+      eliminatedSeats: [],
+    };
+  }
+  if (casualty === 'elimination') {
+    return { injuredSeats: injured, eliminatedSeats: injured };
+  }
+  return { injuredSeats: injured, eliminatedSeats: [] };
+}
+
 export function restoreInjuriesAtBoundary(
   injuredSeats: Iterable<number>,
   allSeats: readonly number[],
@@ -1101,9 +1157,9 @@ export function resolveExpeditionMission(
     trustMatrix,
   };
 
-  const winner = checkWinCondition(nextState);
+  const winner = checkWinCondition(nextState, config);
   if (winner === 'evil') {
-    return { ...nextState, winner, phase: 'finished' };
+    return { ...nextState, winner, phase: 'finished', endReason: 'evil_missions' };
   }
   return resolveRound(nextState, config, players);
 }

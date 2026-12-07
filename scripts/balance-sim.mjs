@@ -350,7 +350,10 @@ function observeSnapshot(snapshot, context) {
 function rankGoodTeam(snapshot, context, required, policyName) {
   const self = snapshot.private.seatId;
   const injured = new Set(snapshot.public.injuredSeatIds ?? []);
-  const seats = allSeatIds(snapshot).filter((seatId) => !injured.has(seatId));
+  const eliminated = new Set(snapshot.public.eliminatedSeats ?? []);
+  const seats = allSeatIds(snapshot).filter(
+    (seatId) => !injured.has(seatId) && !eliminated.has(seatId)
+  );
   const suspicion = suspicionScores(snapshot);
   const trusted = trustedSeats(snapshot);
   const safe = seats.filter((seatId) => !context.memory.knownEvil.has(seatId));
@@ -378,7 +381,10 @@ function rankGoodTeam(snapshot, context, required, policyName) {
 function rankEvilTeam(snapshot, context, required, policyName) {
   const self = snapshot.private.seatId;
   const injured = new Set(snapshot.public.injuredSeatIds ?? []);
-  const seats = allSeatIds(snapshot).filter((seatId) => !injured.has(seatId));
+  const eliminated = new Set(snapshot.public.eliminatedSeats ?? []);
+  const seats = allSeatIds(snapshot).filter(
+    (seatId) => !injured.has(seatId) && !eliminated.has(seatId)
+  );
   const style = evilStyle(policyName);
   if (style === 'random') {
     return shuffle(seats, context.rng).slice(0, required);
@@ -525,8 +531,9 @@ function chooseExpeditionAction(snapshot, context, policyName) {
 function chooseLakeTarget(snapshot, context, policyName) {
   const self = snapshot.private.seatId;
   const history = snapshot.public.lakeHistory ?? [];
+  const eliminated = new Set(snapshot.public.eliminatedSeats ?? []);
   const candidates = allSeatIds(snapshot).filter(
-    (seatId) => seatId !== self && !history.includes(seatId)
+    (seatId) => seatId !== self && !history.includes(seatId) && !eliminated.has(seatId)
   );
   if (candidates.length === 0) return null;
   if (policyName === 'random_legal') {
@@ -544,13 +551,29 @@ function chooseLakeTarget(snapshot, context, policyName) {
   return pool[Math.floor(context.rng() * pool.length)];
 }
 
-function chooseAssassinationTarget(snapshot, context) {
+export function chooseAssassinationTarget(snapshot, context, policyName) {
   const self = snapshot.private.seatId;
-  const candidates = allSeatIds(snapshot).filter(
-    (seatId) => seatId !== self && !context.memory.allies.has(seatId)
+  const eliminated = new Set(snapshot.public.eliminatedSeats ?? []);
+  const legalNonAllies = allSeatIds(snapshot).filter(
+    (seatId) =>
+      seatId !== self && !eliminated.has(seatId) && !context.memory.allies.has(seatId)
   );
-  const pool = candidates.length > 0 ? candidates : allSeatIds(snapshot).filter((id) => id !== self);
+  const legalFallback = allSeatIds(snapshot).filter(
+    (seatId) => seatId !== self && !eliminated.has(seatId)
+  );
+  const pool = legalNonAllies.length > 0 ? legalNonAllies : legalFallback;
+  if (pool.length === 0) return null;
+  if (policyName === 'random_legal') {
+    return pool[Math.floor(context.rng() * pool.length)];
+  }
   const suspicion = new Map();
+  for (const event of missionEvents(snapshot)) {
+    if (event.fails > 0) {
+      for (const seatId of event.team) {
+        suspicion.set(seatId, (suspicion.get(seatId) ?? 0) + event.fails);
+      }
+    }
+  }
   for (const event of voteEvents(snapshot)) {
     const team = event.proposedTeam ?? [];
     const allied = team.some((seatId) => context.memory.allies.has(seatId));
@@ -565,8 +588,12 @@ function chooseAssassinationTarget(snapshot, context) {
       suspicion.set(claim.actorId, (suspicion.get(claim.actorId) ?? 0) + 1);
     }
   }
+  // Seeded tie-break: two equally suspicious seats must not be ordered by id.
+  const tie = new Map(pool.map((seatId) => [seatId, context.rng()]));
   return [...pool].sort(
-    (left, right) => (suspicion.get(right) ?? 0) - (suspicion.get(left) ?? 0) || left - right
+    (left, right) =>
+      (suspicion.get(right) ?? 0) - (suspicion.get(left) ?? 0) ||
+      (tie.get(left) ?? 0) - (tie.get(right) ?? 0)
   )[0];
 }
 
@@ -581,6 +608,7 @@ function maybeClaim(snapshot, context, policyName) {
 
   const self = snapshot.private.seatId;
   const claims = snapshot.public.publicClaims ?? [];
+  const eliminated = new Set(snapshot.public.eliminatedSeats ?? []);
   if (snapshot.private.side === 'evil') {
     const accusedAlly = claims.find(
       (claim) => claim.kind === 'accuse' && context.memory.allies.has(claim.targetId)
@@ -590,7 +618,8 @@ function maybeClaim(snapshot, context, policyName) {
       return { type: 'claim', payload: { kind: 'defend', targetId: accusedAlly.targetId } };
     }
     const targets = allSeatIds(snapshot).filter(
-      (seatId) => seatId !== self && !context.memory.allies.has(seatId)
+      (seatId) =>
+        seatId !== self && !context.memory.allies.has(seatId) && !eliminated.has(seatId)
     );
     if (targets.length === 0) return null;
     context.memory.lastClaimRound = round;
@@ -606,12 +635,23 @@ function maybeClaim(snapshot, context, policyName) {
   const targets = allSeatIds(snapshot).filter(
     (seatId) =>
       seatId !== self &&
+      !eliminated.has(seatId) &&
       !context.memory.knownGood.has(seatId) &&
       !context.memory.knownEvil.has(seatId)
   );
   if (targets.length === 0) return null;
-  const target = [...targets].sort(
-    (left, right) => (suspicion.get(right) ?? 0) - (suspicion.get(left) ?? 0) || left - right
+  // Bounded bluff: every good seat sometimes accuses a low-evidence seat, so
+  // Merlin's private knowledge is not a deterministic accusation tell.
+  const bluff = context.rng() < 0.2;
+  const pool = bluff
+    ? targets
+    : targets.filter((seatId) => !context.memory.knownGood.has(seatId));
+  const candidates = pool.length > 0 ? pool : targets;
+  const tie = new Map(candidates.map((seatId) => [seatId, context.rng()]));
+  const target = [...candidates].sort(
+    (left, right) =>
+      (suspicion.get(right) ?? 0) - (suspicion.get(left) ?? 0) ||
+      (tie.get(left) ?? 0) - (tie.get(right) ?? 0)
   )[0];
   context.memory.lastClaimRound = round;
   return { type: 'claim', payload: { kind: 'accuse', targetId: target } };
@@ -644,10 +684,9 @@ function decide(policyName, snapshot, context) {
     return { type: 'lake', payload: { targetId } };
   }
   if (permitted.canAssassinate) {
-    return {
-      type: 'assassinate',
-      payload: { targetId: chooseAssassinationTarget(snapshot, context) },
-    };
+    const targetId = chooseAssassinationTarget(snapshot, context, policyName);
+    if (targetId === null) return null;
+    return { type: 'assassinate', payload: { targetId } };
   }
   return null;
 }
@@ -672,6 +711,8 @@ function compactPublic(publicView) {
     lakeHistory: publicView.lakeHistory ?? [],
     missionResults: publicView.missionResults ?? [],
     winner: publicView.winner,
+    eliminatedSeats: publicView.eliminatedSeats ?? [],
+    endReason: publicView.endReason ?? null,
     historyTail: history.slice(-4),
     historyLength: history.length,
     publicClaims: (publicView.publicClaims ?? []).slice(-4),
@@ -704,6 +745,10 @@ export async function simulateMatch(engine, spec) {
     mode = 'expedition',
     rules = {},
     lake = true,
+    playerCount = 5,
+    roleComposition,
+    casualtyRegime = 'temporary',
+    victoryRule = 'classic',
     maxSteps = 5000,
     captureReplay = false,
     observer = null,
@@ -712,24 +757,39 @@ export async function simulateMatch(engine, spec) {
   if (!mixDefinition) throw new Error(`Unknown mix: ${mix}`);
   if (!MODES.includes(mode)) throw new Error(`Unknown mode: ${mode}`);
 
+  const research =
+    playerCount !== 5 ||
+    roleComposition !== undefined ||
+    casualtyRegime !== 'temporary' ||
+    victoryRule !== 'classic';
+  const variantConfig = research
+    ? {
+        playerCount,
+        ...(roleComposition ? { roleComposition } : {}),
+        casualtyRegime,
+        victoryRule,
+      }
+    : undefined;
+
   const gameRandom = mulberry32(hashSeed('avalon-balance-game', seed));
   const store = room.createRoomStore({
     now: () => 0,
     roomTtlMs: 10 ** 12,
     maxRooms: 1,
-    maxSeats: 5,
+    maxSeats: playerCount,
     rateLimitMax: 1_000_000,
     rateLimitWindowMs: 0,
     random: gameRandom,
     expeditionRules: rules,
     useLakeOfAvalon: lake,
+    ...(variantConfig ? { variant: variantConfig } : {}),
   });
 
   const host = await store.createRoom({ name: 'Sim0', mode });
   const roomId = host.roomId;
   const joinCode = host.joinCode;
   const members = [{ seatId: 0, token: host.token }];
-  for (let index = 1; index < 5; index += 1) {
+  for (let index = 1; index < playerCount; index += 1) {
     const joined = await store.joinRoom(joinCode, { name: `Sim${index}` });
     members.push({ seatId: joined.seatId, token: joined.token });
   }
@@ -795,7 +855,11 @@ export async function simulateMatch(engine, spec) {
   const frames = [];
   let lastFrameKey = '';
   let latestPublic = opening.public;
-  let claimsSeen = latestPublic.publicClaims?.length ?? 0;
+  const claimRecords = new Map();
+  const eliminatedAtStep = new Map();
+  const eliminatedAtRound = new Map();
+  const activeByRound = new Map();
+  const spectatorActions = {};
   const expeditions = [];
   const seenExpeditionRounds = new Set();
   const allTimeInjured = new Set();
@@ -847,7 +911,23 @@ export async function simulateMatch(engine, spec) {
   };
 
   const capturePublicProgress = () => {
-    claimsSeen = Math.max(claimsSeen, latestPublic.publicClaims?.length ?? 0);
+    for (const claim of latestPublic.publicClaims ?? []) {
+      if (!claimRecords.has(claim.id)) claimRecords.set(claim.id, { ...claim });
+    }
+    const eliminated = latestPublic.eliminatedSeats ?? [];
+    for (const seatId of eliminated) {
+      if (!eliminatedAtStep.has(seatId)) {
+        eliminatedAtStep.set(seatId, step);
+        eliminatedAtRound.set(seatId, latestPublic.round ?? 0);
+      }
+    }
+    const round = latestPublic.round ?? 0;
+    if (!activeByRound.has(round)) {
+      activeByRound.set(
+        round,
+        allSeatIds(latestPublic).filter((seatId) => !eliminated.includes(seatId))
+      );
+    }
     const result = latestPublic.expeditionResult;
     if (!result || seenExpeditionRounds.has(result.round)) return;
     seenExpeditionRounds.add(result.round);
@@ -880,6 +960,7 @@ export async function simulateMatch(engine, spec) {
   };
 
   captureFrame();
+  capturePublicProgress();
 
   const findActor = async () => {
     const base = await snapshotOf(0);
@@ -967,6 +1048,9 @@ export async function simulateMatch(engine, spec) {
       break;
     }
     const { seatId, snapshot } = found;
+    if ((snapshot.public.eliminatedSeats ?? []).includes(seatId)) {
+      spectatorActions[seatId] = (spectatorActions[seatId] ?? 0) + 1;
+    }
     if (observer?.onPolicyInput) observer.onPolicyInput({ seatId, snapshot });
     captureExpeditionView(snapshot);
 
@@ -1049,6 +1133,50 @@ export async function simulateMatch(engine, spec) {
         sum + Object.values(event.votes ?? {}).filter((approve) => approve === false).length,
       0
     );
+  let cumulativeGood = 0;
+  const goodWinsAfterMission = missions.map((mission) => {
+    if (mission.outcome === 'success') cumulativeGood += 1;
+    return cumulativeGood;
+  });
+  const claims = [...claimRecords.values()];
+  const claimRecordsForRow = claims.map(({ round, actorId, kind, targetId, text }) => ({
+    round,
+    actorId,
+    kind,
+    targetId,
+    text,
+  }));
+  const claimStats = {
+    total: claims.length,
+    accusations: claims.filter((claim) => claim.kind === 'accuse').length,
+    defenses: claims.filter((claim) => claim.kind === 'defend').length,
+    correctAccusations: claims.filter(
+      (claim) =>
+        claim.kind === 'accuse' && rolesBySeat.get(claim.targetId)?.side === 'evil'
+    ).length,
+    falseAccusations: claims.filter(
+      (claim) =>
+        claim.kind === 'accuse' && rolesBySeat.get(claim.targetId)?.side === 'good'
+    ).length,
+    accusationsByEvilActor: claims.filter(
+      (claim) =>
+        claim.kind === 'accuse' && rolesBySeat.get(claim.actorId)?.side === 'evil'
+    ).length,
+    accusationsByGoodActor: claims.filter(
+      (claim) =>
+        claim.kind === 'accuse' && rolesBySeat.get(claim.actorId)?.side === 'good'
+    ).length,
+  };
+  const eliminatedSeats = [...eliminatedAtStep.keys()].sort((a, b) => a - b);
+  const finalRound = latestPublic.round ?? 0;
+  const spectatorSteps = eliminatedSeats.reduce(
+    (sum, seatId) => sum + Math.max(0, step - (eliminatedAtStep.get(seatId) ?? step)),
+    0
+  );
+  const spectatedRounds = eliminatedSeats.reduce(
+    (sum, seatId) => sum + Math.max(0, finalRound - (eliminatedAtRound.get(seatId) ?? finalRound)),
+    0
+  );
 
   return {
     seed,
@@ -1056,6 +1184,10 @@ export async function simulateMatch(engine, spec) {
     mode,
     rules: { ...R0_EXPEDITION_RULES, ...rules },
     lake,
+    playerCount,
+    roleComposition: roleComposition ?? null,
+    casualtyRegime,
+    victoryRule,
     status,
     winner,
     valid: status.startsWith('valid_win_'),
@@ -1073,14 +1205,29 @@ export async function simulateMatch(engine, spec) {
       goodWins: latestPublic.goodWins ?? 0,
       evilWins: latestPublic.evilWins ?? 0,
       missionResults: [...(latestPublic.missionResults ?? [])],
+      eliminatedSeats: [...(latestPublic.eliminatedSeats ?? [])],
+      endReason: latestPublic.endReason ?? null,
     },
     missions,
+    goodWinsAfterMission,
+    goodWinsAtThirdMission: goodWinsAfterMission[2] ?? 0,
+    reachedThreeGood: goodWinsAfterMission.some((wins) => wins >= 3),
     expeditions,
     threeDepartedOneReturning: expeditions.some((entry) => entry.threeDepartedOneReturning),
     expeditionTimeoutFails,
     restorationEvents,
     firstStrike,
-    claims: claimsSeen,
+    claims: claims.length,
+    claimRecords: claimRecordsForRow,
+    claimStats,
+    eliminatedSeats,
+    eliminatedAtStep: Object.fromEntries(eliminatedAtStep),
+    spectatorSteps,
+    spectatedRounds,
+    spectatorActions,
+    activeByRound: Object.fromEntries(
+      [...activeByRound.entries()].sort(([left], [right]) => left - right)
+    ),
     lakeInspections: history.filter((event) => event.type === 'lake').length,
     actionsBySeat,
     waits: historiesWaitCount(actionsBySeat),

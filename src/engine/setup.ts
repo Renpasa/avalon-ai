@@ -39,13 +39,46 @@ export interface SlotStatus {
   blocked: Role[];
 }
 
+export interface Composition {
+  readonly good: number;
+  readonly evil: number;
+}
+
+/**
+ * Resolve the good/evil split. Classic tables keep the canonical
+ * TEAM_COMPOSITION table; research rooms may inject one explicit split.
+ */
+export function compositionFor(
+  playerCount: number,
+  roleComposition?: { good: number; evil: number }
+): Composition {
+  const comp = roleComposition ?? TEAM_COMPOSITION[playerCount];
+  if (!comp) throw new Error(`Invalid player count: ${playerCount}`);
+  if (!Number.isInteger(playerCount) || playerCount < 5 || playerCount > 10) {
+    throw new Error(`Player count must be an integer in 5..10: ${playerCount}`);
+  }
+  if (
+    !Number.isInteger(comp.good) ||
+    !Number.isInteger(comp.evil) ||
+    comp.good < 1 ||
+    comp.evil < 1
+  ) {
+    throw new Error('A composition needs at least one good and one evil seat');
+  }
+  if (comp.good + comp.evil !== playerCount) {
+    throw new Error(
+      `Composition ${comp.good}G/${comp.evil}E does not sum to ${playerCount} seats`
+    );
+  }
+  return { good: comp.good, evil: comp.evil };
+}
+
 /**
  * Given a player count and currently selected special roles,
  * compute how many slots remain and which roles are still selectable.
  */
 export function getSlotStatus(playerCount: number, selected: Role[]): SlotStatus {
-  const comp = TEAM_COMPOSITION[playerCount];
-  if (!comp) throw new Error(`Invalid player count: ${playerCount}`);
+  const comp = compositionFor(playerCount);
 
   const selectedGood = selected.filter((r) => ROLE_SIDE[r] === 'good').length;
   const selectedEvil = selected.filter((r) => ROLE_SIDE[r] === 'evil').length;
@@ -91,14 +124,20 @@ export function getSlotStatus(playerCount: number, selected: Role[]): SlotStatus
  */
 export function assignRoles(config: GameConfig, random: () => number = Math.random): Player[] {
   const { playerCount, specialRoles, humanPlayerIndex } = config;
-  const comp = TEAM_COMPOSITION[playerCount];
-  if (!comp) throw new Error(`Invalid player count: ${playerCount}`);
+  const comp = compositionFor(playerCount, config.roleComposition);
 
   // Build role pool
   const rolePool: Role[] = [...specialRoles];
 
   const specialGoodCount = specialRoles.filter((r) => ROLE_SIDE[r] === 'good').length;
   const specialEvilCount = specialRoles.filter((r) => ROLE_SIDE[r] === 'evil').length;
+
+  if (specialGoodCount > comp.good || specialEvilCount > comp.evil) {
+    throw new Error(
+      `Special roles (${specialGoodCount}G/${specialEvilCount}E) do not fit ` +
+        `composition ${comp.good}G/${comp.evil}E`
+    );
+  }
 
   // Fill generic roles
   for (let i = 0; i < comp.good - specialGoodCount; i++) rolePool.push('loyal_servant');
