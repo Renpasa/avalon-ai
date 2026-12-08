@@ -620,3 +620,33 @@ test('room integration: stale revision and duplicate finale action ids are rejec
     (error) => error.status === 409 && error.code === 'FINALE_DUPLICATE'
   );
 });
+
+test('room integration: a server time step after a snapshot makes its revision stale', async () => {
+  let clock = 0;
+  const store = fastStore({ now: () => clock });
+  const ctx = await fullHumanExperimental(store, () => clock, 'StaleAI');
+  await driveToFinale(ctx);
+  const assassin = [...ctx.roles.entries()].find(
+    ([, entry]) => entry.role === 'assassin'
+  )[0];
+  const member = ctx.members.find((entry) => entry.seatId === assassin);
+  const view = await ctx.snap(assassin);
+  const legal = view.finale.self.legalMoves[0];
+  assert.ok(member);
+  assert.ok(legal);
+
+  // The snapshot is sampled before the authoritative clock step. The server
+  // must not apply this command to the resulting state.
+  clock = 30_000;
+  await assert.rejects(
+    store.act(ctx.roomId, {
+      seat: assassin,
+      token: member.token,
+      actionId: 'stale-after-ai-step',
+      type: 'finale-move',
+      payload: { x: legal.x, y: legal.y },
+      expectedRevision: view.revision,
+    }),
+    (error) => error.status === 409 && error.code === 'STALE_REVISION'
+  );
+});

@@ -843,6 +843,8 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
         aiSteps: finale.aiSteps + 1,
         nextAiAt: now() + FINALE_AI_STEP_MS,
       };
+      room.revision += 1;
+      room.lastActivity = now();
       return;
     }
     try {
@@ -865,6 +867,8 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
         aiSteps: finale.aiSteps + 1,
         nextAiAt: now() + FINALE_AI_STEP_MS,
       };
+      room.revision += 1;
+      room.lastActivity = now();
       return;
     }
     room.finale = { ...finale, aiSteps: finale.aiSteps + 1 };
@@ -1717,6 +1721,17 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
 
       settleFinale(room);
       advanceFinaleAi(room);
+
+      // settleFinale/advanceFinaleAi may have moved the authoritative clock or
+      // applied a scripted AI step after the caller sampled its revision. Never
+      // execute a stale command against the resulting state.
+      if (
+        !revisionFree &&
+        typeof input.expectedRevision === 'number' &&
+        input.expectedRevision !== room.revision
+      ) {
+        throw new RoomError(409, 'STALE_REVISION', 'The room moved on; refresh your snapshot');
+      }
 
       const generation = room.generation;
       let resolveRun: (value: RoomSnapshot) => void = () => undefined;
