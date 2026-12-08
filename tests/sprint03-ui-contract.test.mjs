@@ -92,6 +92,40 @@ test('friends UI keeps the bounded snapshot contract', () => {
   assert.match(multiplayerSource, /classic/);
 });
 
+test('entry, lobby and finale UI expose seat scale and server-timed arena controls', () => {
+  const entrySource = readFileSync(join(MULTIPLAYER_DIR, 'EntryScreen.tsx'), 'utf8');
+  const lobbySource = readFileSync(join(MULTIPLAYER_DIR, 'LobbyScreen.tsx'), 'utf8');
+  const finaleSource = readFileSync(join(MULTIPLAYER_DIR, 'FinaleScreen.tsx'), 'utf8');
+  const routerSource = readFileSync(join(MULTIPLAYER_DIR, 'MultiplayerApp.tsx'), 'utf8');
+  const apiSource = readFileSync(join(MULTIPLAYER_DIR, 'api.ts'), 'utf8');
+
+  assert.match(entrySource, /\[5, 7, 10, 12\]\.map/);
+  assert.match(entrySource, /data-testid=\{`friends-seats-\$\{count\}`\}/);
+  assert.match(entrySource, /createRoom\(name, mode, seats\)/);
+  assert.match(lobbySource, /snapshot\.playerCount/);
+  assert.match(lobbySource, /snapshot\.variantLabel/);
+
+  for (const testId of [
+    'friends-finale',
+    'friends-finale-timer',
+    'friends-finale-waiting',
+    'friends-finale-result',
+  ]) {
+    assert.ok(finaleSource.includes(testId), `missing ${testId}`);
+  }
+  assert.match(finaleSource, /friends-finale-cell-\$\{x\}-\$\{y\}/);
+  assert.match(finaleSource, /friends-finale-protect-\$\{seatId\}/);
+  assert.match(finaleSource, /friends-finale-attempt-\$\{seatId\}/);
+  assert.match(finaleSource, /remainingMs/);
+  assert.match(finaleSource, /finale-move/);
+  assert.match(finaleSource, /finale-protect/);
+  assert.match(finaleSource, /finale-attempt/);
+  assert.match(routerSource, /snapshot\.finale/);
+  assert.match(apiSource, /canFinaleMove/);
+  assert.match(apiSource, /canFinaleProtect/);
+  assert.match(apiSource, /canFinaleAttempt/);
+});
+
 test('stale-revision retry only repeats a still-legal action', async () => {
   const server = await createServer({
     server: { middlewareMode: true, hmr: false },

@@ -1,5 +1,6 @@
 export type RoomPhase = 'lobby' | 'reveal' | 'playing' | 'finished';
 export type RoomMode = 'classic' | 'expedition';
+export type RoomVariant = 'classic' | 'expedition' | 'experimental';
 export type Side = 'good' | 'evil';
 export type Role =
   | 'merlin'
@@ -65,6 +66,9 @@ export interface PermittedActions {
   canChat: boolean;
   canReplay: boolean;
   canStart: boolean;
+  canFinaleMove: boolean;
+  canFinaleProtect: boolean;
+  canFinaleAttempt: boolean;
   requiredTeamSize: number | null;
   humanSeats: number;
   waitingFor: string[];
@@ -95,6 +99,12 @@ export function isActionPermitted(
       return Boolean(actions?.canClaim);
     case 'chat':
       return Boolean(actions?.canChat);
+    case 'finale-move':
+      return Boolean(actions?.canFinaleMove);
+    case 'finale-protect':
+      return Boolean(actions?.canFinaleProtect);
+    case 'finale-attempt':
+      return Boolean(actions?.canFinaleAttempt);
     default:
       return false;
   }
@@ -176,6 +186,45 @@ export interface ExpeditionResult {
   note: string;
 }
 
+export interface FinaleSeatView {
+  seatId: number;
+  x: number;
+  y: number;
+}
+
+export interface FinaleEventView {
+  at: number;
+  kind: 'start' | 'move' | 'attempt' | 'end';
+  seatId?: number;
+  from?: { x: number; y: number };
+  to?: { x: number; y: number };
+  reason?: string;
+}
+
+export interface FinaleSelfView {
+  seatId: number;
+  x: number;
+  y: number;
+  protected: boolean;
+  hasProtected: boolean;
+  legalMoves: { x: number; y: number }[];
+  protectTargets: number[];
+  attemptTargets: number[];
+}
+
+export interface FinaleView {
+  active: boolean;
+  status: 'active' | 'good' | 'evil';
+  durationMs: number;
+  remainingMs: number;
+  grid: { width: number; height: number };
+  seats: FinaleSeatView[];
+  attemptMade: boolean;
+  events: FinaleEventView[];
+  result: { winner: Side; reason: string } | null;
+  self: FinaleSelfView | null;
+}
+
 export interface GameEvent {
   type: 'propose' | 'vote' | 'mission' | 'lake';
   round: number;
@@ -201,6 +250,7 @@ export interface PublicGame {
   lakeHistory?: number[];
   missionResults?: string[];
   winner?: Side | null;
+  endReason?: string | null;
   history?: GameEvent[];
   chat?: { senderId: number | 'system'; text: string }[];
   publicClaims?: PublicClaim[];
@@ -219,12 +269,18 @@ export interface RoomSnapshot {
   joinCode: string;
   hostSeat: number;
   mode: RoomMode;
+  playerCount: number;
+  variant: RoomVariant;
+  variantLabel: string;
+  composition: { good: number; evil: number };
+  missionSizes: number[];
   matchId: string | null;
   seats: PublicSeat[];
   public: PublicGame;
   private: PrivateView;
   permittedActions: PermittedActions;
   expedition?: ExpeditionView;
+  finale?: FinaleView;
 }
 
 export interface JoinResult extends RoomSnapshot {
@@ -281,11 +337,12 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export async function createRoom(
   name: string,
-  mode: RoomMode = 'classic'
+  mode: RoomMode = 'classic',
+  seats = 5
 ): Promise<JoinResult> {
   return request<JoinResult>('/api/rooms', {
     method: 'POST',
-    body: JSON.stringify({ name, mode }),
+    body: JSON.stringify({ name, mode, seats }),
   });
 }
 

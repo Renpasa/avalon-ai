@@ -20,6 +20,7 @@ import LobbyScreen from './LobbyScreen';
 import RoleScreen from './RoleScreen';
 import GameScreen from './GameScreen';
 import ExpeditionScreen from './ExpeditionScreen';
+import FinaleScreen from './FinaleScreen';
 import { DoorOpen } from 'lucide-react';
 
 interface Props {
@@ -240,7 +241,8 @@ export default function MultiplayerApp({ onExit }: Props) {
       <div className="mx-auto mb-4 flex max-w-6xl flex-wrap items-center justify-between gap-2 rounded-sm border border-zinc-800 bg-zinc-950/70 px-4 py-2 text-xs text-stone-500">
         <span>
           房間 <span className="font-mono text-amber-400">{snapshot.joinCode}</span>｜座位{' '}
-          {snapshot.private.seatId + 1}｜{snapshot.private.name}
+          {snapshot.private.seatId + 1}/{snapshot.playerCount}｜{snapshot.private.name}｜
+          {snapshot.variantLabel}
         </span>
         <button
           type="button"
@@ -277,7 +279,16 @@ export default function MultiplayerApp({ onExit }: Props) {
         />
       )}
 
-      {(snapshot.phase === 'playing' || snapshot.phase === 'finished') &&
+      {snapshot.finale ? (
+        <FinaleScreen
+          key={`${snapshot.matchId ?? snapshot.roomId}-finale`}
+          snapshot={snapshot}
+          busy={busy}
+          status={status}
+          onAction={(type, payload) => void runAction(type, payload)}
+          onReplay={() => void replay()}
+        />
+      ) : (snapshot.phase === 'playing' || snapshot.phase === 'finished') &&
         (snapshot.public.expedition?.active ? (
           <ExpeditionScreen
             key={`${snapshot.matchId ?? snapshot.roomId}-expedition-${snapshot.public.round ?? 0}`}

@@ -50,8 +50,8 @@ export default function LobbyScreen({ snapshot, busy, onReady, onStart }: Props)
         </div>
       </header>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-5">
-        {[0, 1, 2, 3, 4].map((seatId) => {
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+        {Array.from({ length: snapshot.playerCount }, (_, seatId) => {
           const seat = snapshot.seats.find((entry) => entry.id === seatId);
           return (
             <div
@@ -90,9 +90,16 @@ export default function LobbyScreen({ snapshot, busy, onReady, onStart }: Props)
       <div className="medieval-panel p-6 space-y-4 text-sm text-stone-400">
         <p className="flex items-center gap-2">
           <UserRound size={16} aria-hidden="true" />
-          目前真人座位 {humanSeats.length}／5，已準備 {readyCount}。
+          目前真人座位 {humanSeats.length}／{snapshot.playerCount}，已準備 {readyCount}。
+          <span className="ml-2 rounded-sm border border-amber-900/50 px-2 py-0.5 text-xs text-amber-300">
+            {snapshot.variantLabel}
+          </span>
         </p>
-        <p>開始時，空位會由 AI-1 至 AI-5 的虛構角色補滿；AI 也使用本機 mock 模式。</p>
+        <p>
+          開始時，空位會由 AI-1 至 AI-{snapshot.playerCount} 的虛構角色補滿（AI 也使用本機
+          mock 模式）。本局比例：{snapshot.composition.good} 正義／{snapshot.composition.evil}
+          邪惡；任務人數 {snapshot.missionSizes.join('／')}。
+        </p>
         <p>至少需要 2 位真人，且所有真人皆已準備，主持人才能開始。</p>
         <div className="flex flex-col gap-3 pt-2 sm:flex-row">
           <button

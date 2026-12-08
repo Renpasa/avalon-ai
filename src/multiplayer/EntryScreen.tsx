@@ -9,7 +9,7 @@ interface Props {
 function describeError(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.code === 'ROOM_NOT_FOUND') return '找不到這個房間，請確認邀請碼。';
-    if (error.code === 'ROOM_FULL') return '房間已滿（最多 5 個座位）。';
+    if (error.code === 'ROOM_FULL') return '房間已滿，請建立新房間。';
     if (error.code === 'DUPLICATE_NAME') return '這個顯示名稱已在房間內，請換一個。';
     if (error.code === 'ROOM_STARTED') return '這場遊戲已經開始，無法加入。';
     if (error.status === 429) return '操作太頻繁，請稍候再試。';
@@ -24,6 +24,7 @@ export default function EntryScreen({ onJoined }: Props) {
   const [name, setName] = useState('');
   const [joinCode, setJoinCode] = useState('');
   const [mode, setMode] = useState<RoomMode>('classic');
+  const [seats, setSeats] = useState(5);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -39,7 +40,7 @@ export default function EntryScreen({ onJoined }: Props) {
       const result =
         intent === 'join'
           ? await joinRoom(joinCode, name)
-          : await createRoom(name, mode);
+          : await createRoom(name, mode, seats);
       onJoined(result);
     } catch (caught) {
       setError(describeError(caught));
@@ -58,7 +59,7 @@ export default function EntryScreen({ onJoined }: Props) {
           Friends at the Round Table
         </h1>
         <p className="text-sm text-stone-400">
-          模式：<span className="text-amber-400 font-bold">{mode === 'expedition' ? 'Expedition' : 'Classic'} (local mock)</span>
+          模式：<span className="text-amber-400 font-bold">{mode === 'expedition' ? 'Expedition' : 'Classic'} · {seats} 座位 (local mock)</span>
           ｜本機房間，AI 其餘座位
         </p>
       </header>
@@ -148,6 +149,37 @@ export default function EntryScreen({ onJoined }: Props) {
           </div>
         </fieldset>
 
+        <fieldset className="space-y-2" data-testid="friends-seats">
+          <legend className="text-sm font-bold text-amber-300">座位數</legend>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {[5, 7, 10, 12].map((count) => (
+              <label
+                key={count}
+                className={`flex cursor-pointer items-center gap-2 rounded-sm border-2 px-3 py-2 text-sm ${
+                  seats === count
+                    ? 'border-amber-600 bg-amber-950/40 text-amber-200'
+                    : 'border-zinc-700 bg-zinc-950 text-stone-300'
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="seatCount"
+                  value={count}
+                  data-testid={`friends-seats-${count}`}
+                  checked={seats === count}
+                  onChange={() => setSeats(count)}
+                />
+                {count} 人
+              </label>
+            ))}
+          </div>
+          <p className="text-xs text-stone-500">
+            {mode === 'expedition' && [7, 10, 12].includes(seats)
+              ? '此組合使用實驗性 30 秒圓桌終局；5 人 Expedition 仍是既有對照。'
+              : 'Classic 5 人為 R0 對照；7/10 人保留既有 Classic 角色表。'}
+          </p>
+        </fieldset>
+
         <div className="flex flex-col gap-3 sm:flex-row">
           <button
             type="submit"
@@ -185,7 +217,7 @@ export default function EntryScreen({ onJoined }: Props) {
 
         <p className="flex items-center gap-2 text-xs text-stone-500">
           <Swords size={14} aria-hidden="true" />
-          建立模式：{mode === 'expedition' ? 'Expedition' : 'Classic'}；只連接
+          建立模式：{mode === 'expedition' ? 'Expedition' : 'Classic'} · {seats} 座位；只連接
           127.0.0.1:3101，不會呼叫任何外部 AI 服務。
         </p>
       </form>

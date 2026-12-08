@@ -757,9 +757,10 @@ test('entry mode selector is a labelled radio group wired to createRoom', () => 
     entrySource,
     /type="radio"[\s\S]{0,200}?name="roomMode"[\s\S]{0,200}?value="expedition"[\s\S]{0,200}?data-testid="friends-mode-expedition"/
   );
-  assert.match(entrySource, /createRoom\(name, mode\)/);
+  assert.match(entrySource, /createRoom\(name, mode, seats\)/);
   assert.match(apiSource, /mode: RoomMode = 'classic'/);
-  assert.match(apiSource, /JSON\.stringify\(\{ name, mode \}\)/);
+  assert.match(apiSource, /seats = 5/);
+  assert.match(apiSource, /JSON\.stringify\(\{ name, mode, seats \}\)/);
 });
 
 test('expedition UI exposes the grid, controls, HP/AP, injured badge and return result', () => {
