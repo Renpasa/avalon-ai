@@ -7,10 +7,15 @@ import type {
   Side,
   VictoryRule,
 } from '../types/avalon';
-import { ROLE_LABELS } from '../types/avalon';
+import {
+  EXPERIMENTAL_COMPOSITION,
+  EXPERIMENTAL_SEATS,
+  EXPERIMENTAL_SPECIAL_ROLES,
+  ROLE_LABELS,
+} from '../types/avalon';
 import type { GameState, PrivateFact } from '../types/game';
 import { MISSION_SIZES } from '../types/game';
-import { assignRoles } from '../engine/setup';
+import { assignRoles, compositionFor } from '../engine/setup';
 import {
   createInitialGameState,
   eliminateSeats,
@@ -60,10 +65,24 @@ import {
   type ExpeditionState,
   type ExpeditionView,
 } from './expedition';
+import {
+  FinaleError,
+  FINALE_AI_STEP_MS,
+  applyFinaleAction,
+  chooseFinaleAiAction,
+  createFinale,
+  expireFinale,
+  finaleResult,
+  finaleViewFor,
+  resolveFinaleAttempt,
+  type FinaleState,
+  type FinaleView,
+} from './finale';
 
 export type RoomPhase = 'lobby' | 'reveal' | 'playing' | 'finished';
 export type SeatKind = 'human' | 'ai';
 export type RoomMode = 'classic' | 'expedition';
+export type RoomVariant = 'classic' | 'expedition' | 'experimental';
 
 export interface RoomSeat {
   id: number;
@@ -122,6 +141,10 @@ export interface PermittedActions {
   canChat: boolean;
   canReplay: boolean;
   canStart: boolean;
+  /** Experimental finale only; false everywhere else. */
+  canFinaleMove: boolean;
+  canFinaleProtect: boolean;
+  canFinaleAttempt: boolean;
   requiredTeamSize: number | null;
   humanSeats: number;
   waitingFor: string[];
@@ -134,6 +157,12 @@ export interface RoomSnapshot {
   joinCode: string;
   hostSeat: number;
   mode: RoomMode;
+  /** Room-local seat count; classic five stays five. */
+  playerCount: number;
+  variant: RoomVariant;
+  variantLabel: string;
+  composition: RoleComposition;
+  missionSizes: number[];
   matchId: string | null;
   seats: PublicSeat[];
   public: Record<string, unknown>;
@@ -141,6 +170,8 @@ export interface RoomSnapshot {
   permittedActions: PermittedActions;
   /** Team-only expedition projection. Absent for classic and non-team seats. */
   expedition?: ExpeditionView;
+  /** Public arena plus this seat's own legal finale actions. */
+  finale?: FinaleView;
 }
 
 export interface JoinResult extends RoomSnapshot {
@@ -151,6 +182,8 @@ export interface JoinResult extends RoomSnapshot {
 export interface CreateRoomInput {
   name: string;
   mode?: RoomMode;
+  /** Per-room scale; omitted keeps the store default (R0 five). */
+  seats?: number;
 }
 
 export interface ActionInput {
@@ -194,6 +227,11 @@ interface InternalRoom {
   id: string;
   joinCode: string;
   mode: RoomMode;
+  playerCount: number;
+  experimental: boolean;
+  variant: RoomVariant;
+  roleComposition: RoleComposition | null;
+  specialRoles: Role[];
   revision: number;
   phase: RoomPhase;
   hostSeat: number;
@@ -204,6 +242,7 @@ interface InternalRoom {
   mission: SecretMissionRound | null;
   expedition: ExpeditionState | null;
   expeditionResult: ExpeditionResult | null;
+  finale: FinaleState | null;
   injuredSeats: Set<number>;
   notes: Record<number, string>;
   lastActivity: number;
@@ -241,6 +280,12 @@ const DEFAULT_MAX_ROOMS = 20;
 const DEFAULT_MAX_SEATS = 5;
 const MAX_ACTION_HISTORY = 200;
 const MAX_CHAT_LENGTH = 400;
+
+const VARIANT_LABELS: Record<RoomVariant, string> = {
+  classic: 'Classic',
+  expedition: 'Expedition',
+  experimental: 'Experimental finale',
+};
 
 function randomHex(byteLength: number): string {
   const bytes = new Uint8Array(byteLength);
@@ -284,7 +329,7 @@ function publicSeats(room: InternalRoom): PublicSeat[] {
 }
 
 /** Build the seat-authorized projection. Never call without an authentic seat. */
-function buildSnapshot(room: InternalRoom, seatId: number): RoomSnapshot {
+function buildSnapshot(room: InternalRoom, seatId: number, at: number): RoomSnapshot {
   const seat = room.seats.find((entry) => entry.id === seatId);
   if (!seat) throw new RoomError(403, 'FORBIDDEN', 'Seat capability is not valid');
 
@@ -354,9 +399,21 @@ function buildSnapshot(room: InternalRoom, seatId: number): RoomSnapshot {
     if (room.expeditionResult) publicView.expeditionResult = room.expeditionResult;
   }
 
+  if (room.finale) {
+    publicView.finaleStatus = room.finale.status;
+    if (room.finale.status === 'active') publicView.phase = 'finale';
+  }
+
   const expeditionView = room.expedition
     ? expeditionViewFor(room.expedition, seatId)
     : null;
+  const finaleView = room.finale
+    ? finaleViewFor(room.finale, seatId, {
+        now: at,
+        role: player?.role ?? null,
+        side: player?.side ?? null,
+      })
+    : undefined;
 
   return {
     roomId: room.id,
@@ -365,12 +422,18 @@ function buildSnapshot(room: InternalRoom, seatId: number): RoomSnapshot {
     joinCode: room.joinCode,
     hostSeat: room.hostSeat,
     mode: room.mode,
+    playerCount: room.playerCount,
+    variant: room.variant,
+    variantLabel: VARIANT_LABELS[room.variant],
+    composition: compositionFor(room.playerCount, room.roleComposition ?? undefined),
+    missionSizes: [...(MISSION_SIZES[room.playerCount] ?? [])],
     matchId: state?.matchId ?? null,
     seats: publicSeats(room),
     public: publicView,
     private: privateView,
-    permittedActions: permittedActions(room, seat, player, state),
+    permittedActions: permittedActions(room, seat, player, state, finaleView ?? null),
     ...(expeditionView ? { expedition: expeditionView } : {}),
+    ...(finaleView ? { finale: finaleView } : {}),
   };
 }
 
@@ -378,7 +441,8 @@ function permittedActions(
   room: InternalRoom,
   seat: RoomSeat,
   player: Player | null,
-  state: GameState | null
+  state: GameState | null,
+  finaleView: FinaleView | null
 ): PermittedActions {
   const humanSeats = room.seats.filter((entry) => entry.kind === 'human').length;
   const allReady =
@@ -391,7 +455,7 @@ function permittedActions(
   const selfExpedition = room.expedition?.participants[seat.id] ?? null;
   const spectator = (state?.eliminatedSeats ?? []).includes(seat.id);
   const canActAsHuman = isHuman && !spectator;
-  const missionSizes = MISSION_SIZES[room.players.length];
+  const missionSizes = MISSION_SIZES[room.playerCount];
 
   const requiredTeamSize =
     state && gamePhase === 'proposing' && missionSizes
@@ -443,12 +507,22 @@ function permittedActions(
       canActAsHuman &&
       room.phase === 'playing' &&
       gamePhase === 'assassination' &&
+      room.finale === null &&
       player?.role === 'assassin',
     canConfirmRole: isHuman && room.phase === 'reveal' && !seat.confirmed,
     canClaim: canActAsHuman && room.phase === 'playing',
     canChat: canActAsHuman && room.phase === 'playing',
     canReplay: isHuman && room.phase === 'finished' && seat.id === room.hostSeat,
     canStart: isHuman && room.phase === 'lobby' && seat.id === room.hostSeat && allReady,
+    canFinaleMove: Boolean(
+      finaleView?.active && finaleView.self && finaleView.self.legalMoves.length > 0
+    ),
+    canFinaleProtect: Boolean(
+      finaleView?.active && finaleView.self && finaleView.self.protectTargets.length > 0
+    ),
+    canFinaleAttempt: Boolean(
+      finaleView?.active && finaleView.self && finaleView.self.attemptTargets.length > 0
+    ),
     requiredTeamSize,
     humanSeats,
     waitingFor,
@@ -516,6 +590,22 @@ const SAFE_ACTION_MESSAGES: Record<string, string> = {
   EXPEDITION_TARGET_INVALID: 'That target is not legal',
   EXPEDITION_COOLDOWN: 'That seat must wait before attacking again',
   EXPEDITION_FORBIDDEN: 'That action is not legal for this seat',
+  FINALE_PHASE: 'The finale is not awaiting that action',
+  FINALE_ACTOR: 'That seat is not in the finale',
+  FINALE_MOVE_INVALID: 'A legal arena cell is required',
+  FINALE_MOVE_RANGE: 'A move is exactly one orthogonal cell',
+  FINALE_MOVE_BLOCKED: 'That cell is occupied',
+  FINALE_PROTECT_FORBIDDEN: 'That seat cannot protect',
+  FINALE_PROTECT_INVALID: 'A protection target is required',
+  FINALE_PROTECT_SELF: 'A seat cannot protect itself',
+  FINALE_PROTECT_RANGE: 'Protection needs an adjacent seat',
+  FINALE_PROTECT_USED: 'That seat already raised a shield',
+  FINALE_ATTEMPT_FORBIDDEN: 'That seat cannot attempt',
+  FINALE_ATTEMPT_CONSUMED: 'The single attempt was already used',
+  FINALE_ATTEMPT_RANGE: 'An attempt needs an adjacent target',
+  FINALE_ATTEMPT_SELF: 'The Assassin cannot target itself',
+  FINALE_ATTEMPT_TARGET_INVALID: 'That target is not in the finale',
+  FINALE_DUPLICATE: 'That finale action was already submitted',
 };
 
 function asRoomError(error: unknown): RoomError {
@@ -554,19 +644,40 @@ function asExpeditionRoomError(error: unknown): RoomError {
   return asRoomError(error);
 }
 
+function asFinaleRoomError(error: unknown): RoomError {
+  if (error instanceof FinaleError) {
+    const code = `FINALE_${error.code}`;
+    const status =
+      error.code === 'ACTOR' ||
+      error.code === 'PROTECT_FORBIDDEN' ||
+      error.code === 'ATTEMPT_FORBIDDEN'
+        ? 403
+        : error.code === 'PHASE'
+          ? 423
+          : error.code === 'ATTEMPT_CONSUMED' || error.code === 'PROTECT_USED'
+            ? 409
+            : 400;
+    return new RoomError(status, code, SAFE_ACTION_MESSAGES[code] ?? 'That finale action is not legal');
+  }
+  return asRoomError(error);
+}
+
 export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
   const now = options.now ?? (() => Date.now());
   const roomTtlMs = options.roomTtlMs ?? DEFAULT_TTL_MS;
   const maxRooms = options.maxRooms ?? DEFAULT_MAX_ROOMS;
   const variant = options.variant;
-  const playerCount = variant?.playerCount ?? options.maxSeats ?? DEFAULT_MAX_SEATS;
-  if (!Number.isInteger(playerCount) || playerCount < 5 || playerCount > 10) {
-    throw new RoomError(400, 'INVALID_SEATS', 'Player count must be an integer in 5..10');
+  const defaultPlayerCount = variant?.playerCount ?? options.maxSeats ?? DEFAULT_MAX_SEATS;
+  if (
+    !Number.isInteger(defaultPlayerCount) ||
+    defaultPlayerCount < 5 ||
+    defaultPlayerCount > 12
+  ) {
+    throw new RoomError(400, 'INVALID_SEATS', 'Player count must be an integer in 5..12');
   }
-  if (options.maxSeats !== undefined && options.maxSeats !== playerCount) {
+  if (options.maxSeats !== undefined && options.maxSeats !== defaultPlayerCount) {
     throw new RoomError(400, 'INVALID_SEATS', 'maxSeats must equal the configured player count');
   }
-  const maxSeats = playerCount;
   const rateLimitMax = options.rateLimitMax ?? 20;
   const rateLimitWindowMs = options.rateLimitWindowMs ?? 10_000;
   const llm = options.llm ?? new LlmManager({ mode: 'mock', mockDelayMs: 0 });
@@ -641,13 +752,134 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
     if (room.state?.phase === 'finished') room.phase = 'finished';
   }
 
-  function configFor(): GameConfig {
+  /** Experimental 7/10/12 rooms replace the one-click assassination. */
+  function ensureFinale(room: InternalRoom): void {
+    if (!room.experimental || room.finale || !room.state) return;
+    if (room.state.phase !== 'assassination') return;
+    const eliminated = new Set(room.state.eliminatedSeats ?? []);
+    const participants = room.seats
+      .map((seat) => seat.id)
+      .filter((seatId) => !eliminated.has(seatId));
+    if (participants.length === 0) return;
+    room.finale = createFinale({
+      matchId: room.state.matchId,
+      seats: participants,
+      startAt: now(),
+    });
+  }
+
+  function applyFinaleResult(room: InternalRoom): void {
+    if (!room.finale || !room.state) return;
+    if (room.finale.status === 'active') return;
+    if (room.state.phase === 'finished') return;
+    const result = finaleResult(room.finale);
+    if (!result) return;
+    room.state = finishGame(room.state, result.winner, result.reason);
+    room.phase = 'finished';
+    room.lastActivity = now();
+    room.revision += 1;
+  }
+
+  function settleFinale(room: InternalRoom): void {
+    if (!room.finale || room.finale.status !== 'active') {
+      applyFinaleResult(room);
+      return;
+    }
+    const expired = expireFinale(room.finale, now());
+    if (expired === room.finale) return;
+    room.finale = expired;
+    applyFinaleResult(room);
+  }
+
+  function resolveAttempt(room: InternalRoom): void {
+    const finale = room.finale;
+    if (!finale) return;
+    if (finale.status === 'active') {
+      if (!finale.attemptUsed) return;
+      const target = room.players.find((player) => player.id === finale.attemptTarget);
+      room.finale = resolveFinaleAttempt(
+        finale,
+        target?.role ?? 'loyal_servant',
+        now()
+      );
+    }
+    applyFinaleResult(room);
+  }
+
+  /** Advance at most one scripted AI arena action per due step. */
+  function advanceFinaleAi(room: InternalRoom): void {
+    let finale = room.finale;
+    if (!finale || finale.status !== 'active') return;
+    if (now() < finale.nextAiAt) return;
+    const participants = finale.participants;
+    const aiSeats = room.seats.filter(
+      (entry) =>
+        entry.kind === 'ai' &&
+        participants.includes(entry.id) &&
+        room.players.some((player) => player.id === entry.id)
+    );
+    if (aiSeats.length === 0) {
+      room.finale = { ...finale, nextAiAt: Number.POSITIVE_INFINITY };
+      return;
+    }
+    const seat = aiSeats[finale.aiSteps % aiSeats.length];
+    const player = room.players.find((entry) => entry.id === seat.id);
+    if (!player) return;
+    const view = finaleViewFor(finale, seat.id, {
+      now: now(),
+      role: player.role,
+      side: player.side,
+    });
+    const decision = chooseFinaleAiAction({
+      view,
+      role: player.role,
+      side: player.side,
+      persona: player.persona,
+    });
+    if (!decision) {
+      room.finale = {
+        ...finale,
+        aiSteps: finale.aiSteps + 1,
+        nextAiAt: now() + FINALE_AI_STEP_MS,
+      };
+      return;
+    }
+    try {
+      finale = applyFinaleAction(
+        finale,
+        {
+          seatId: seat.id,
+          action: decision.action,
+          now: now(),
+          x: decision.x,
+          y: decision.y,
+          targetId: decision.targetId,
+        },
+        player.role,
+        player.side
+      );
+    } catch {
+      room.finale = {
+        ...finale,
+        aiSteps: finale.aiSteps + 1,
+        nextAiAt: now() + FINALE_AI_STEP_MS,
+      };
+      return;
+    }
+    room.finale = { ...finale, aiSteps: finale.aiSteps + 1 };
+    resolveAttempt(room);
+    if (room.finale.status === 'active') {
+      room.finale = { ...room.finale, nextAiAt: now() + FINALE_AI_STEP_MS };
+    }
+  }
+
+  function configFor(room: InternalRoom): GameConfig {
     return {
-      playerCount,
-      specialRoles: ['merlin', 'assassin'],
+      playerCount: room.playerCount,
+      specialRoles: [...room.specialRoles],
       humanPlayerIndex: 0,
       useLakeOfAvalon,
-      ...(variant?.roleComposition ? { roleComposition: variant.roleComposition } : {}),
+      ...(room.roleComposition ? { roleComposition: room.roleComposition } : {}),
       ...(researchRules
         ? { variant: { casualty: casualtyRegime, victory: victoryRule } }
         : {}),
@@ -658,7 +890,7 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
     room.generation += 1;
     room.actionResponses.clear();
     room.inFlight.clear();
-    const players = assignRoles(configFor(), random);
+    const players = assignRoles(configFor(room), random);
     const seats = [...room.seats].sort((a, b) => a.id - b.id);
 
     for (const seat of seats) {
@@ -669,11 +901,12 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
     }
 
     room.players = players;
-    room.state = createInitialGameState(configFor(), players, random);
+    room.state = createInitialGameState(configFor(room), players, random);
     room.ballot = null;
     room.mission = null;
     room.expedition = null;
     room.expeditionResult = null;
+    room.finale = null;
     room.injuredSeats = new Set();
     room.notes = {};
     for (const seat of room.seats) {
@@ -686,7 +919,7 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
     if (room.mode !== 'expedition' || !room.state || room.state.phase !== 'proposing') {
       return;
     }
-    const required = MISSION_SIZES[playerCount]?.[room.state.round];
+    const required = MISSION_SIZES[room.playerCount]?.[room.state.round];
     if (!required) return;
     const fielding = resolveFielding({
       allSeats: room.seats.map((entry) => entry.id),
@@ -708,7 +941,7 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
     if (!state || state.phase !== 'mission') {
       throw new RoomError(423, 'PHASE_LOCKED', 'Not in the mission phase');
     }
-    const required = MISSION_SIZES[playerCount]?.[state.round];
+    const required = MISSION_SIZES[room.playerCount]?.[state.round];
     if (required) {
       const fielding = resolveFielding({
         allSeats: room.seats.map((entry) => entry.id),
@@ -749,11 +982,12 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
       nextState,
       expedition,
       room.players,
-      configFor()
+      configFor(room)
     );
     room.expedition = null;
     room.phase = room.state.phase === 'finished' ? 'finished' : 'playing';
     ensureExpeditionEligibility(room);
+    ensureFinale(room);
     finishIfDone(room);
   }
 
@@ -835,6 +1069,14 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
       const state = room.state;
       const players = room.players;
 
+      if (state.phase === 'assassination' && room.experimental) {
+        ensureFinale(room);
+        settleFinale(room);
+        if (room.finale?.status === 'active') advanceFinaleAi(room);
+        else applyFinaleResult(room);
+        return;
+      }
+
       if (state.phase === 'proposing') {
         ensureExpeditionEligibility(room);
         if (room.phase !== 'playing' || !room.state) {
@@ -843,7 +1085,7 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
         }
         const leader = players.find((entry) => entry.id === state.leaderIndex);
         if (!leader?.isAI) return;
-        const required = MISSION_SIZES[playerCount]?.[state.round] ?? 2;
+        const required = MISSION_SIZES[room.playerCount]?.[state.round] ?? 2;
         await aiSpeak(room, leader.id, 'propose');
         const team =
           room.mode === 'expedition'
@@ -872,7 +1114,7 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
           }
         }
         if (!ballotComplete(room.ballot)) return;
-        room.state = closeBallot(room.ballot, room.state, configFor(), players);
+        room.state = closeBallot(room.ballot, room.state, configFor(room), players);
         room.ballot = null;
         finishIfDone(room);
         continue;
@@ -905,7 +1147,7 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
           }
         }
         if (!missionRoundComplete(room.mission)) return;
-        room.state = closeMissionRound(room.mission, room.state, configFor(), players);
+        room.state = closeMissionRound(room.mission, room.state, configFor(room), players);
         room.mission = null;
         finishIfDone(room);
         continue;
@@ -956,11 +1198,12 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
   }
 
   function publicRoomSnapshot(room: InternalRoom, seatId: number): RoomSnapshot {
-    return buildSnapshot(room, seatId);
+    return buildSnapshot(room, seatId, now());
   }
 
   async function executeAction(room: InternalRoom, seat: RoomSeat, input: ActionInput): Promise<RoomSnapshot> {
     if (!room.state) throw new RoomError(423, 'PHASE_LOCKED', 'The match has not started');
+    settleFinale(room);
     const rawPayload = input.payload;
     const payload: Record<string, unknown> =
       rawPayload !== null && typeof rawPayload === 'object' && !Array.isArray(rawPayload)
@@ -970,7 +1213,18 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
 
     if (
       (room.state.eliminatedSeats ?? []).includes(seat.id) &&
-      ['propose', 'vote', 'mission', 'lake', 'assassinate', 'claim', 'chat'].includes(type)
+      [
+        'propose',
+        'vote',
+        'mission',
+        'lake',
+        'assassinate',
+        'claim',
+        'chat',
+        'finale-move',
+        'finale-protect',
+        'finale-attempt',
+      ].includes(type)
     ) {
       throw new RoomError(403, 'ACTOR_MISMATCH', 'Eliminated seats may only spectate');
     }
@@ -1127,6 +1381,9 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
           if (room.phase !== 'playing' || room.state.phase !== 'assassination') {
             throw new RoomError(423, 'PHASE_LOCKED', 'Not in the assassination phase');
           }
+          if (room.experimental) {
+            throw new RoomError(423, 'PHASE_LOCKED', 'This room resolves the finale in the arena');
+          }
           const assassin = room.players.find((entry) => entry.role === 'assassin');
           if (!assassin || assassin.id !== seat.id) {
             throw new RoomError(403, 'ACTOR_MISMATCH', 'Only the Assassin selects a target');
@@ -1137,6 +1394,49 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
           }
           room.state = resolveAssassination(room.state, targetId as number, room.players, seat.id);
           finishIfDone(room);
+          break;
+        }
+
+        case 'finale-move':
+        case 'finale-protect':
+        case 'finale-attempt': {
+          if (room.phase !== 'playing' || !room.finale) {
+            throw new RoomError(423, 'PHASE_LOCKED', 'No finale is running');
+          }
+          if (room.finale.status !== 'active') {
+            if (type === 'finale-attempt' && room.finale.attemptUsed) {
+              throw new RoomError(
+                409,
+                'FINALE_ATTEMPT_CONSUMED',
+                'The single attempt was already used'
+              );
+            }
+            throw new RoomError(423, 'PHASE_LOCKED', 'The finale is no longer awaiting actions');
+          }
+          const player = room.players.find((entry) => entry.id === seat.id);
+          if (!player) {
+            throw new RoomError(403, 'FINALE_ACTOR', 'That seat is not in the finale');
+          }
+          const action = type.slice('finale-'.length) as 'move' | 'protect' | 'attempt';
+          try {
+            room.finale = applyFinaleAction(
+              room.finale,
+              {
+                seatId: seat.id,
+                action,
+                now: now(),
+                x: typeof payload.x === 'number' ? payload.x : undefined,
+                y: typeof payload.y === 'number' ? payload.y : undefined,
+                targetId:
+                  typeof payload.targetId === 'number' ? payload.targetId : undefined,
+              },
+              player.role,
+              player.side
+            );
+          } catch (error) {
+            throw asFinaleRoomError(error);
+          }
+          resolveAttempt(room);
           break;
         }
 
@@ -1203,6 +1503,30 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
       if (mode !== 'classic' && mode !== 'expedition') {
         throw new RoomError(400, 'INVALID_MODE', 'Classic and expedition modes are supported');
       }
+      const requestedSeats = input?.seats;
+      const playerCount = requestedSeats ?? defaultPlayerCount;
+      if (
+        !Number.isInteger(playerCount) ||
+        playerCount < 5 ||
+        playerCount > 12 ||
+        playerCount === 11
+      ) {
+        throw new RoomError(400, 'INVALID_SEATS', 'Seat count must be 5-10 or 12');
+      }
+      const explicitScale = requestedSeats !== undefined;
+      const experimental =
+        mode === 'expedition' &&
+        explicitScale &&
+        EXPERIMENTAL_SEATS.includes(playerCount);
+      const roleComposition = experimental
+        ? EXPERIMENTAL_COMPOSITION[playerCount]
+        : explicitScale
+          ? null
+          : (variant?.roleComposition ?? null);
+      const specialRoles: Role[] = experimental
+        ? [...EXPERIMENTAL_SPECIAL_ROLES[playerCount]]
+        : ['merlin', 'assassin'];
+      const roomVariant: RoomVariant = experimental ? 'experimental' : mode;
       const taken = new Set(codes.keys());
       const joinCode = newJoinCode(taken);
       const roomId = globalThis.crypto.randomUUID();
@@ -1211,6 +1535,11 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
         id: roomId,
         joinCode,
         mode,
+        playerCount,
+        experimental,
+        variant: roomVariant,
+        roleComposition,
+        specialRoles,
         revision: 1,
         phase: 'lobby',
         hostSeat: 0,
@@ -1231,6 +1560,7 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
         mission: null,
         expedition: null,
         expeditionResult: null,
+        finale: null,
         injuredSeats: new Set(),
         notes: {},
         lastActivity: now(),
@@ -1240,7 +1570,7 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
       };
       rooms.set(roomId, room);
       codes.set(joinCode, roomId);
-      return { ...buildSnapshot(room, 0), seatId: 0, token };
+      return { ...buildSnapshot(room, 0, now()), seatId: 0, token };
     },
 
     async joinRoom(joinCodeInput, input) {
@@ -1251,7 +1581,7 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
       if (room.phase !== 'lobby') {
         throw new RoomError(409, 'ROOM_STARTED', 'This room has already started');
       }
-      if (room.seats.length >= maxSeats) {
+      if (room.seats.length >= room.playerCount) {
         throw new RoomError(409, 'ROOM_FULL', 'This room has no free seat');
       }
       const name = requireName(input?.name);
@@ -1276,13 +1606,15 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
       });
       room.seats.sort((a, b) => a.id - b.id);
       touch(room);
-      return { ...buildSnapshot(room, seatId), seatId, token };
+      return { ...buildSnapshot(room, seatId, now()), seatId, token };
     },
 
     async getSnapshot(roomId, seatId, token) {
       const room = roomOf(roomId);
       auth(room, seatId, token);
-      return buildSnapshot(room, seatId);
+      settleFinale(room);
+      advanceFinaleAi(room);
+      return buildSnapshot(room, seatId, now());
     },
 
     async setReady(roomId, seatId, token, ready) {
@@ -1296,7 +1628,7 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
         seat.ready = next;
         touch(room);
       }
-      return buildSnapshot(room, seatId);
+      return buildSnapshot(room, seatId, now());
     },
 
     async startRoom(roomId, seatId, token) {
@@ -1316,7 +1648,7 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
         throw new RoomError(409, 'NOT_READY', 'Every human seat must be ready');
       }
       const used = new Set(humans.map((entry) => entry.id));
-      for (let id = 0; id < maxSeats; id += 1) {
+      for (let id = 0; id < room.playerCount; id += 1) {
         if (!used.has(id)) {
           room.seats.push({
             id,
@@ -1332,7 +1664,7 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
       buildMatch(room);
       touch(room);
       await advanceAi(room);
-      return buildSnapshot(room, seatId);
+      return buildSnapshot(room, seatId, now());
     },
 
     async act(roomId, input) {
@@ -1346,12 +1678,18 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
         if (completed.seatId !== input.seat) {
           throw new RoomError(409, 'ACTION_ID_CONFLICT', 'That action id belongs to another seat');
         }
+        if (input.type.startsWith('finale-')) {
+          throw new RoomError(409, 'FINALE_DUPLICATE', 'That finale action was already submitted');
+        }
         return completed.snapshot;
       }
       const inFlight = room.inFlight.get(input.actionId);
       if (inFlight) {
         if (inFlight.seatId !== input.seat) {
           throw new RoomError(409, 'ACTION_ID_CONFLICT', 'That action id belongs to another seat');
+        }
+        if (input.type.startsWith('finale-')) {
+          throw new RoomError(409, 'FINALE_DUPLICATE', 'That finale action was already submitted');
         }
         return inFlight.promise;
       }
@@ -1373,6 +1711,9 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
       ) {
         throw new RoomError(409, 'STALE_REVISION', 'The room moved on; refresh your snapshot');
       }
+
+      settleFinale(room);
+      advanceFinaleAi(room);
 
       const generation = room.generation;
       let resolveRun: (value: RoomSnapshot) => void = () => undefined;
@@ -1417,7 +1758,7 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
       room.revision += 1;
       room.lastActivity = now();
       await advanceAi(room);
-      return buildSnapshot(room, seatId);
+      return buildSnapshot(room, seatId, now());
     },
 
     async leave(roomId, seatId, token) {
