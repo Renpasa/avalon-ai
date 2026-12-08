@@ -866,6 +866,7 @@ export async function simulateMatch(engine, spec) {
   const restorationEvents = [];
   const observedEventCounts = new Map();
   let firstStrike = null;
+  let assassination = null;
   let expeditionTimeoutFails = 0;
   let invalidReason = null;
   let stuckReason = null;
@@ -1083,6 +1084,16 @@ export async function simulateMatch(engine, spec) {
       actionsBySeat[seatId].total = (actionsBySeat[seatId].total ?? 0) + 1;
       actionsBySeat[seatId][decision.type] = (actionsBySeat[seatId][decision.type] ?? 0) + 1;
       actionsBySeat[seatId][key] = (actionsBySeat[seatId][key] ?? 0) + 1;
+      if (decision.type === 'assassinate') {
+        const targetId = decision.payload?.targetId;
+        const targetRole = rolesBySeat.get(targetId)?.role ?? null;
+        assassination = {
+          actor: seatId,
+          target: targetId,
+          targetRole,
+          hit: targetRole === 'merlin',
+        };
+      }
       latestPublic = result.public;
       capturePublicProgress();
       captureFrame();
@@ -1217,11 +1228,13 @@ export async function simulateMatch(engine, spec) {
     expeditionTimeoutFails,
     restorationEvents,
     firstStrike,
+    assassination,
     claims: claims.length,
     claimRecords: claimRecordsForRow,
     claimStats,
     eliminatedSeats,
     eliminatedAtStep: Object.fromEntries(eliminatedAtStep),
+    eliminatedAtRound: Object.fromEntries(eliminatedAtRound),
     spectatorSteps,
     spectatedRounds,
     spectatorActions,
