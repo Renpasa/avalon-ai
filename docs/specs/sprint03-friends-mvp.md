@@ -89,3 +89,32 @@ Allowed repo code under existing src/tests plus smallest server module and run s
 
 ## 12. Closeout
 Record before/after, exact heads, completed/attempted/parked AC, actual real clients vs automation, player observation (not invented), route receipts, time, token/allowance units, review/repair, no PAYG, reason stop. Local-only prototype is not public deployment. Preserve all prior evidence, one Portal report and one coherent Draft. Human-only Ready/Merge.
+
+## 13. 2026-12-09 superseding complete-MVP milestone (binding)
+
+Authority: AE Goal #202 comment `7526952824`, Human execution receipt `7527011693`, WDev v1.24 blob `abbd4f31815708ffb35519047dbc27ab3653470c`. This section supersedes the narrower 5-seat-only interpretation while preserving classic R0 and all prior evidence. One finite 8-hour campaign, 16 leaf starts, max 2 concurrent, max 2 repairs per lane. No PAYG/live provider/new infra. Parent owns routine internal stages. Human Merge Gate remains.
+
+### V1 stateful expedition and council rhythm
+The existing expedition is the actual stateful action path, not a probability overlay. Lobby 2 humans + AI fill, role reveal, initial proposal/discussion/vote, exactly one shared council phase between actions, actual team expedition/return, then next proposal. No extra consecutive testimony round. Classic 5-seat remains unchanged. Keep deterministic all-good no-ambush and evil-present ambush rules; actual casualties/injuries affect later eligibility and council agency.
+
+### V2 room scale 7/10/12
+User-selectable research rooms: 7, 10, 12; 5 remains R0 control; existing classic 5-10 preserved. 10 = 7G/3E or 6G/4E candidate; 12 = 8G/4E or 9G/3E candidate. Freeze one candidate per room before start. Mission schedules must be explicit: 7 `[2,3,3,4,4]`; 10 `[3,4,4,5,5]`; 12 `[3,4,4,5,5]` (bounded within five-seat spawn; no 3D). Role pool must fit the composition. At least actual 2-browser + AI 10 and 12 rooms; no mere lift of maxSeats.
+
+### V3 30-second Round Table Finale (opt-in variant only)
+After the third successful mission, experimental 7/10/12 rooms enter an actual 30-second server-authoritative finale instead of the classic one-click assassination. Server clock/deadline is authoritative; client polls remaining time. Abstract circular arena with legal positions; hidden roles are not auto-revealed. Merlin may move/evade; surviving good players may protect/interpose; Assassin selects a legal attempt. Wrong target/expired/consumed attempt fails; 30s expiry = good win unless a legal Merlin hit happened; protected target fails. Reconnect/stale/duplicate/illegal commands rejected. No final role-death rule is silently adopted; park only a genuinely blocked rule choice. Classic rooms and R0 are unchanged.
+
+### V4 complete variant UX
+Room create/join with seat count and experimental mode; lobby shows all seats; timer/turn cue; private role; public council/claims; actual expedition/return; finale positions/actions; winner/reveal/replay. AI uses only the same legal view/action model and differentiated scripted styles. Two real browser clients + AI fill; dead/spectator agency and waiting visible; no hidden roles/events in unauthorized projections.
+
+### V5 bounded research after stateful acceptance
+Do not run a post-hoc overlay as substitute. After V1-V4 pass, run small frozen paired cells: 50 seeds per config/initial cell, <=500 selected cells only if clock allows. Report actual finales, mission completion, win terminal routes, role survival/return, 3→1, witness privacy, timeouts/deadlocks, leader/policy sensitivity, seed-cluster uncertainty. Actual full matches + counterplay video; fun UNKNOWN. Recommend candidate/tradeoffs, not canonical switch.
+
+### Added frozen AC/tickets
+| ID | Observable pass | Owner |
+|---|---|---|
+| AC-A09 | 7/10/12 room creation, composition, mission schedule, 2-browser + AI, classic regression | AV-08 |
+| AC-A10 | 30s server-authoritative finale with movement/evade/protect/attempt/expiry, stale/duplicate rejection, two same-role/suspect paths differ by defense, browser timer | AV-09 |
+| AC-A11 | Complete variant UX/replay/private projections/no hidden oracle | AV-09/AV-10 |
+| AC-A12 | Bounded paired research after V1-V4; actual videos/Portal/Human review | AV-10/AV-11 |
+
+New tickets AV-08 (scale), AV-09 (finale server+UI), AV-10 (UX/integration), AV-11 (evidence). AV-01..AV-07 remain the existing classic/expedition base; A01-A04 are regression-only. Parent may repair within frozen scope. No live provider.
