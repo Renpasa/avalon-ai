@@ -76,6 +76,37 @@ export const TEAM_COMPOSITION: Record<number, { good: number; evil: number }> = 
   8:  { good: 5, evil: 3 },
   9:  { good: 6, evil: 3 },
   10: { good: 6, evil: 4 },
+  12: { good: 8, evil: 4 },
+};
+
+/**
+ * AV-08: the only user-selectable research seat counts. Five remains the R0
+ * control and classic rooms keep TEAM_COMPOSITION; 7/10/12 expedition rooms
+ * use this frozen split and the finale below.
+ */
+export const EXPERIMENTAL_SEATS: readonly number[] = [7, 10, 12];
+
+export const EXPERIMENTAL_COMPOSITION: Record<number, RoleComposition> = {
+  7: { good: 5, evil: 2 },
+  10: { good: 7, evil: 3 },
+  12: { good: 8, evil: 4 },
+};
+
+/**
+ * Every supplied role fits its composition exactly. Twelve seats exercise the
+ * complete supported role pool; smaller tables drop the surplus evil roles.
+ */
+export const EXPERIMENTAL_SPECIAL_ROLES: Record<number, readonly Role[]> = {
+  7: ['merlin', 'percival', 'assassin', 'morgana'],
+  10: ['merlin', 'percival', 'assassin', 'morgana', 'mordred'],
+  12: [
+    'merlin',
+    'percival',
+    'assassin',
+    'morgana',
+    'mordred',
+    'oberon',
+  ],
 };
 
 // ── Game Config ────────────────────────────────────────

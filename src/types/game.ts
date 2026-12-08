@@ -180,6 +180,7 @@ export const MISSION_SIZES: Record<number, number[]> = {
   8: [3, 4, 4, 5, 5],
   9: [3, 4, 4, 5, 5],
   10: [3, 4, 4, 5, 5],
+  12: [3, 4, 4, 5, 5],
 };
 
 // Returns whether the current mission requires 2 fails to actually fail

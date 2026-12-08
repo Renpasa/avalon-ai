@@ -126,6 +126,7 @@ export function createRoomRequestHandler(store: RoomStore) {
         const created = await store.createRoom({
           name: typeof body.name === 'string' ? body.name : '',
           mode: body.mode,
+          seats: typeof body.seats === 'number' ? body.seats : undefined,
         });
         sendJson(res, 201, created);
         return;

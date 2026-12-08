@@ -54,8 +54,8 @@ export function compositionFor(
 ): Composition {
   const comp = roleComposition ?? TEAM_COMPOSITION[playerCount];
   if (!comp) throw new Error(`Invalid player count: ${playerCount}`);
-  if (!Number.isInteger(playerCount) || playerCount < 5 || playerCount > 10) {
-    throw new Error(`Player count must be an integer in 5..10: ${playerCount}`);
+  if (!Number.isInteger(playerCount) || playerCount < 5 || playerCount > 12) {
+    throw new Error(`Player count must be an integer in 5..12: ${playerCount}`);
   }
   if (
     !Number.isInteger(comp.good) ||
