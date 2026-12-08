@@ -868,6 +868,8 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
       return;
     }
     room.finale = { ...finale, aiSteps: finale.aiSteps + 1 };
+    room.revision += 1;
+    room.lastActivity = now();
     resolveAttempt(room);
     if (room.finale.status === 'active') {
       room.finale = { ...room.finale, nextAiAt: now() + FINALE_AI_STEP_MS };
