@@ -139,6 +139,10 @@ test('invalid seat counts and compositions fail without inventing a table', asyn
       (error) => error.status === 400 && error.code === 'INVALID_SEATS'
     );
   }
+  assert.throws(
+    () => room.createRoomStore({ maxSeats: 11 }),
+    (error) => error.status === 400 && error.code === 'INVALID_SEATS'
+  );
   assert.throws(() => setup.compositionFor(7, { good: 6, evil: 2 }), /do not sum|sum to/);
   assert.throws(() => setup.compositionFor(4), /Invalid player count|5\.\.12/);
   assert.throws(

@@ -671,7 +671,8 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
   if (
     !Number.isInteger(defaultPlayerCount) ||
     defaultPlayerCount < 5 ||
-    defaultPlayerCount > 12
+    defaultPlayerCount > 12 ||
+    defaultPlayerCount === 11
   ) {
     throw new RoomError(400, 'INVALID_SEATS', 'Player count must be an integer in 5..12');
   }
@@ -1503,7 +1504,7 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
       if (mode !== 'classic' && mode !== 'expedition') {
         throw new RoomError(400, 'INVALID_MODE', 'Classic and expedition modes are supported');
       }
-      const requestedSeats = input?.seats;
+      const requestedSeats = input?.seats ?? undefined;
       const playerCount = requestedSeats ?? defaultPlayerCount;
       if (
         !Number.isInteger(playerCount) ||
