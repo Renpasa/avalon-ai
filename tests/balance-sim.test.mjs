@@ -226,3 +226,41 @@ test('Wilson intervals and paired effect helpers stay bounded and finite', () =>
   assert.ok(Number.isFinite(effect.ci.upper));
   assert.ok(effect.ci.lower <= effect.diff && effect.diff <= effect.ci.upper);
 });
+
+test('virtual clock advances and fair finale scheduling gives multiple seats turns', async () => {
+  const row = await sim.simulateMatch(engine(), {
+    seed: 5,
+    mix: 'all_cooperative',
+    mode: 'expedition',
+    playerCount: 10,
+    experimental: true,
+    maxSteps: 600,
+    clockStepMs: 2500,
+  });
+
+  assert.match(row.status, /^valid_win_(good|evil)$/);
+  assert.equal(row.clock.source, 'virtual');
+  assert.equal(row.clock.stepMs, 2500);
+  assert.ok(row.clock.endMs > 30_000, 'a 30s deadline must be reachable');
+  assert.equal(row.clock.expiries, 1);
+  assert.equal(row.finale.result.reason, 'finale_expired');
+  const actedSeats = Object.values(row.finaleActionsBySeat).filter((count) => count > 0).length;
+  assert.ok(actedSeats >= 2, `expected multiple finale seats to act, saw ${actedSeats}`);
+});
+
+test('advancing clock remains exactly reproducible for the same seed', async () => {
+  const spec = {
+    seed: 5,
+    mix: 'all_cooperative',
+    mode: 'expedition',
+    playerCount: 10,
+    experimental: true,
+    maxSteps: 600,
+    clockStepMs: 1000,
+  };
+  const first = await sim.simulateMatch(engine(), spec);
+  const second = await sim.simulateMatch(engine(), spec);
+  assert.deepEqual(second, first);
+  assert.ok(first.clock.endMs > 0);
+  assert.ok(Object.values(first.finaleActionsBySeat).filter((count) => count > 0).length >= 2);
+});

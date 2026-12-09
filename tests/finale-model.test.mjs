@@ -664,15 +664,17 @@ test('evaluator-only assassination recording matches the actual engine end reaso
     mode: 'expedition',
     maxSteps: 5000,
   });
-  assert.equal(noAssassination.final.endReason, 'evil_missions');
-  assert.equal(noAssassination.assassination, null);
+  assert.equal(noAssassination.final.endReason, 'assassination_missed');
+  assert.ok(noAssassination.assassination);
+  assert.equal(noAssassination.assassination.hit, false);
+  assert.notEqual(noAssassination.assassination.targetRole, 'merlin');
 });
 
 test('evaluator-only elimination round keeps the role-survival metric honest', async () => {
   const row = await sim.simulateMatch(
     { room, expedition },
     {
-      seed: 5,
+      seed: 1,
       mix: 'all_random',
       mode: 'expedition',
       playerCount: 5,
@@ -681,10 +683,11 @@ test('evaluator-only elimination round keeps the role-survival metric honest', a
       maxSteps: 5000,
     }
   );
-  assert.deepEqual(row.eliminatedSeats, [4]);
-  assert.equal(row.eliminatedAtRound[4], 2);
+  const merlinSeat = row.roles.find((entry) => entry.role === 'merlin').seatId;
+  const eliminationRound = row.eliminatedAtRound[merlinSeat];
+  assert.ok(eliminationRound >= 1, 'Merlin must have a recorded elimination round');
   const overlay = buildHiddenOverlay(row);
   const availability = roleAvailabilityByRound({ row, overlay }, 'merlin');
-  assert.equal(availability[1], true, 'Merlin is available before the elimination round');
-  assert.equal(availability[2], false, 'Merlin is unavailable at the elimination round');
+  assert.equal(availability[eliminationRound - 1], true, 'Merlin is available before the elimination round');
+  assert.equal(availability[eliminationRound], false, 'Merlin is unavailable at the elimination round');
 });

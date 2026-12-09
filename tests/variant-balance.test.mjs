@@ -402,7 +402,7 @@ test('short 2-of-5 resolves at two Good missions and stays finite', async () => 
 
 test('elimination integration: no eliminated seat acts, and public state exposes only seats', async () => {
   const row = await sim.simulateMatch(engine(), {
-    seed: 5,
+    seed: 24,
     mix: 'all_random',
     mode: 'expedition',
     playerCount: 5,
@@ -541,14 +541,14 @@ test('Lake cannot be forced on a single spectator', () => {
 
 test('3-departed / 1-returning is captured from the public expedition result', async () => {
   const row = await sim.simulateMatch(engine(), {
-    seed: 3,
+    seed: 7,
     mix: 'all_random',
     mode: 'expedition',
     maxSteps: 5000,
   });
   assert.match(row.status, /^valid_win_(good|evil)$/);
   const literal = row.expeditions.find((entry) => entry.threeDepartedOneReturning);
-  assert.ok(literal, 'seed 3 all_random must produce a literal 3-out/1-return expedition');
+  assert.ok(literal, 'seed 7 all_random must produce a literal 3-out/1-return expedition');
   assert.equal(literal.departed, 3);
   assert.equal(literal.returned, 1);
   assert.equal(literal.injuredSeatIds.length, 2);

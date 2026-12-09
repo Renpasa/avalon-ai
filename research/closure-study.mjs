@@ -15,8 +15,10 @@ import {
   wilsonInterval,
 } from '../scripts/balance-sim.mjs';
 
-const OUT = '/home/mysti/shared-ma-delivery-20261209/evidence/avalon/t2';
+const OUT = process.env.CLOSURE_OUT ?? '/home/mysti/shared-ma-delivery-20261209/evidence/avalon/t2';
 const EXACT_HEAD = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+const SOURCE_DIRTY = execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' }).trim();
+const SOURCE_STATE = SOURCE_DIRTY ? 'dirty' : 'clean';
 const CONFIGS = [
   { id: 'R0', label: 'R0 classic 5', playerCount: 5, mode: 'classic' },
   { id: '7', label: 'Experimental 7', playerCount: 7, mode: 'expedition' },
@@ -24,7 +26,7 @@ const CONFIGS = [
   { id: '12', label: 'Experimental 12', playerCount: 12, mode: 'expedition' },
 ];
 const MIX_NAMES = ['all_cooperative', 'mixed_covert', 'role_targeted'];
-const SEEDS = seedRange(1, 50);
+const SEEDS = seedRange(Number(process.env.CLOSURE_SEED_START ?? 1), Number(process.env.CLOSURE_SEED_COUNT ?? 50));
 
 function pct(value) {
   return `${(100 * value).toFixed(1)}%`;
@@ -58,6 +60,10 @@ function aggregate(rows) {
     (sum, row) => sum + (row.final.eliminatedSeats?.length ?? 0),
     0
   );
+  const clockExpiries = rows.reduce((sum, row) => sum + (row.clock?.expiries ?? 0), 0);
+  const actedFinaleSeats = rows.map(
+    (row) => Object.values(row.finaleActionsBySeat ?? {}).filter((count) => count > 0).length
+  );
   return {
     matches: rows.length,
     statusCounts: statusCounts(rows),
@@ -89,6 +95,11 @@ function aggregate(rows) {
     meanSteps: rows.reduce((sum, row) => sum + row.steps, 0) / rows.length,
     meanRounds: rows.reduce((sum, row) => sum + row.rounds, 0) / rows.length,
     meanExpeditionWaits: rows.reduce((sum, row) => sum + (row.waits ?? 0), 0) / rows.length,
+    clockExpiries,
+    meanActedFinaleSeats:
+      actedFinaleSeats.length === 0
+        ? 0
+        : actedFinaleSeats.reduce((sum, value) => sum + value, 0) / actedFinaleSeats.length,
     leaderGood: rows.filter((row) => row.initialLeaderSide === 'good').length,
     leaderEvil: rows.filter((row) => row.initialLeaderSide === 'evil').length,
   };
@@ -147,6 +158,7 @@ try {
             playerCount: config.playerCount,
             experimental: config.playerCount !== 5,
             maxSteps: 2500,
+            clockStepMs: 1000,
           })
         );
       }
@@ -186,6 +198,9 @@ const compactRows = rows.map((row) => ({
   expeditions: row.expeditions,
   waits: row.waits,
   eliminatedSeats: row.final.eliminatedSeats,
+  actorOpportunities: row.actorOpportunities,
+  finaleActionsBySeat: row.finaleActionsBySeat,
+  clock: row.clock,
 }));
 
 await mkdir(OUT, { recursive: true });
@@ -194,7 +209,9 @@ await writeFile(
   JSON.stringify(
     {
       generatedAt: new Date().toISOString(),
-      exactHead: '72a25c68b218475c6bd8c6345dcfe6a9d07188d3',
+      exactHead: EXACT_HEAD,
+      sourceState: SOURCE_STATE,
+      sourceDirtyPaths: SOURCE_DIRTY ? SOURCE_DIRTY.split('\n') : [],
       seeds: SEEDS.length,
       mixes: MIX_NAMES,
       configs: CONFIGS,
@@ -211,20 +228,21 @@ const lines = [
   '# Avalon T1 closure study — bounded actual-engine run',
   '',
   `- Exact head: \`${EXACT_HEAD}\``,
-  `- Seeds: 1..${SEEDS.length}; mixes: ${MIX_NAMES.join(', ')}`,
+  `- Source state: ${SOURCE_STATE}${SOURCE_DIRTY ? ` (${SOURCE_DIRTY.split('\n').length} dirty path(s))` : ''}`,
+  `- Seeds: ${SEEDS[0]}..${SEEDS[SEEDS.length - 1]} (${SEEDS.length}); mixes: ${MIX_NAMES.join(', ')}`,
   `- Configs: ${CONFIGS.map((config) => config.label).join(', ')}`,
   `- Matches: ${rows.length}; runtime: ${((Date.now() - started) / 1000).toFixed(1)}s; virtual clock, no provider/network.`,
   '- Policies receive only their own snapshot and role; evaluator reads roles separately for reporting.',
   '- Fun, human perception, live provider behaviour and production are UNKNOWN.',
   '',
-  '| Config | Valid | Good win | 95% Wilson | Finale matches | Finale reasons | Expedition successes | 3-out/1-return | Mean steps | Seed-cluster 95% |',
-  '|---|---:|---:|---|---:|---|---:|---:|---:|---|',
+  '| Config | Valid | Good win | 95% Wilson | Finale matches | Finale reasons | Expedition successes | 3-out/1-return | Mean steps | Clock expiries | Mean finale seats acted | Seed-cluster 95% |',
+  '|---|---:|---:|---|---:|---|---:|---:|---:|---:|---:|---|',
 ];
 for (const config of CONFIGS) {
   const group = groups[config.id];
   const a = group.aggregate;
   lines.push(
-    `| ${config.label} | ${a.validMatches}/${a.matches} | ${pct(a.goodWinRate.p)} | ${ciText(a.goodWinRate)} | ${a.finaleMatches} | ${JSON.stringify(a.finaleReasons)} | ${a.expeditions.successes}/${a.expeditions.count} | ${a.expeditions.threeDepartedOneReturning} | ${a.meanSteps.toFixed(1)} | ${ciText({ p: group.cluster.mean, lower: group.cluster.lower, upper: group.cluster.upper })} |`
+    `| ${config.label} | ${a.validMatches}/${a.matches} | ${pct(a.goodWinRate.p)} | ${ciText(a.goodWinRate)} | ${a.finaleMatches} | ${JSON.stringify(a.finaleReasons)} | ${a.expeditions.successes}/${a.expeditions.count} | ${a.expeditions.threeDepartedOneReturning} | ${a.meanSteps.toFixed(1)} | ${a.clockExpiries} | ${a.meanActedFinaleSeats.toFixed(1)} | ${ciText({ p: group.cluster.mean, lower: group.cluster.lower, upper: group.cluster.upper })} |`
   );
 }
 lines.push(
@@ -249,6 +267,8 @@ lines.push(
   '- Invalid/stuck/timeout rows are reported, not silently dropped.',
   '- The 7/10/12 finale is entered only when the actual room engine reaches assassination conditions; a null finale is a non-finale terminal route, not a skipped measurement.',
   '- Seed-cluster intervals resample 50 whole seeds across all mixes; they are not a claim about human tables.',
+  '- R0 is classic mode at five seats; 7/10/12 are experimental expedition mode. Mode and size are confounded and must not be read as a size-only effect.',
+  '- Clock steps are deterministic virtual milliseconds per successful action; they are not wall-clock latency.',
   '- No prior 31,640/6,000 results are substituted for these new rules.',
   '- No live provider, canonical rule adoption, merge or deploy is implied.'
 );

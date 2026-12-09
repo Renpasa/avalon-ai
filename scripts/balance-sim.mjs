@@ -799,6 +799,9 @@ export async function simulateMatch(engine, spec) {
     maxSteps = 5000,
     captureReplay = false,
     observer = null,
+    clockStepMs = 1000,
+    clockStartMs = 0,
+    now: injectedNow,
   } = spec;
   const mixDefinition = MIXES[mix];
   if (!mixDefinition) throw new Error(`Unknown mix: ${mix}`);
@@ -819,8 +822,13 @@ export async function simulateMatch(engine, spec) {
     : undefined;
 
   const gameRandom = mulberry32(hashSeed('avalon-balance-game', seed));
+  let virtualNow = clockStartMs;
+  const now = injectedNow ?? (() => virtualNow);
+  const advanceClock = () => {
+    if (!injectedNow) virtualNow += clockStepMs;
+  };
   const store = room.createRoomStore({
-    now: () => 0,
+    now,
     roomTtlMs: 10 ** 12,
     maxRooms: 1,
     maxSeats: playerCount,
@@ -845,6 +853,21 @@ export async function simulateMatch(engine, spec) {
     members.push({ seatId: joined.seatId, token: joined.token });
   }
   const tokens = new Map(members.map((member) => [member.seatId, member.token]));
+  let actorCursor = 0;
+  const orderedMembers = () => {
+    if (members.length === 0) return [];
+    const offset = actorCursor % members.length;
+    return [...members.slice(offset), ...members.slice(0, offset)];
+  };
+  const orderedSeats = (seatIds) => {
+    if (seatIds.length === 0) return [];
+    const offset = actorCursor % seatIds.length;
+    return [...seatIds.slice(offset), ...seatIds.slice(0, offset)];
+  };
+  const advanceActorCursor = (seatId) => {
+    const index = members.findIndex((member) => member.seatId === seatId);
+    if (index >= 0) actorCursor = (index + 1) % members.length;
+  };
   for (const member of members) {
     await store.setReady(roomId, member.seatId, member.token, true);
   }
@@ -1023,7 +1046,7 @@ export async function simulateMatch(engine, spec) {
     const base = await snapshotOf(0);
     if (base.phase === 'finished') return { finished: true, snapshot: base };
     if (base.phase === 'reveal') {
-      for (const member of members) {
+      for (const member of orderedMembers()) {
         const snapshot = await snapshotOf(member.seatId);
         if (snapshot.permittedActions.canConfirmRole) {
           return { seatId: member.seatId, snapshot };
@@ -1032,7 +1055,7 @@ export async function simulateMatch(engine, spec) {
       return { reason: 'reveal-without-confirmable-seat', snapshot: base };
     }
     if (base.finale?.active) {
-      for (const member of members) {
+      for (const member of orderedMembers()) {
         const snapshot = await snapshotOf(member.seatId);
         if (
           snapshot.permittedActions.canFinaleMove ||
@@ -1052,7 +1075,7 @@ export async function simulateMatch(engine, spec) {
       return { reason: 'proposing-without-leader-action', snapshot: base };
     }
     if (phase === 'voting') {
-      for (const member of members) {
+      for (const member of orderedMembers()) {
         const snapshot = await snapshotOf(member.seatId);
         if (snapshot.permittedActions.canVote) return { seatId: member.seatId, snapshot };
       }
@@ -1060,13 +1083,13 @@ export async function simulateMatch(engine, spec) {
     }
     if (phase === 'mission') {
       const team = base.public.expedition?.team ?? base.public.proposedTeam ?? [];
-      for (const seatId of team) {
+      for (const seatId of orderedSeats(team)) {
         const snapshot = await snapshotOf(seatId);
         if (snapshot.permittedActions.canExpedition || snapshot.permittedActions.canPlayMission) {
           return { seatId, snapshot };
         }
       }
-      for (const member of members) {
+      for (const member of orderedMembers()) {
         const snapshot = await snapshotOf(member.seatId);
         if (snapshot.permittedActions.canExpedition || snapshot.permittedActions.canPlayMission) {
           return { seatId: member.seatId, snapshot };
@@ -1083,7 +1106,7 @@ export async function simulateMatch(engine, spec) {
       return { reason: 'lake-without-holder', snapshot: base };
     }
     if (phase === 'assassination') {
-      for (const member of members) {
+      for (const member of orderedMembers()) {
         const snapshot = await snapshotOf(member.seatId);
         if (snapshot.permittedActions.canAssassinate) {
           return { seatId: member.seatId, snapshot };
@@ -1097,9 +1120,33 @@ export async function simulateMatch(engine, spec) {
     return { reason: `unhandled-phase:${String(phase)}`, snapshot: base };
   };
 
+  let clockExpiries = 0;
+  const actorOpportunities = Object.fromEntries(members.map((member) => [member.seatId, 0]));
+  const finaleActionsBySeat = Object.fromEntries(members.map((member) => [member.seatId, 0]));
+
   while (true) {
     if (step >= maxSteps) {
       timedOut = true;
+      break;
+    }
+    // A real server settles the deadline before the next action. The room store
+    // exposes that path through executeAction, so use a non-policy note only to
+    // trigger settlement after the virtual clock reaches the deadline.
+    const due = await snapshotOf(0);
+    if (due.finale?.active && due.finale.remainingMs <= 0) {
+      try {
+        await store.act(roomId, {
+          seat: 0,
+          token: tokens.get(0),
+          actionId: nextActionId(),
+          type: 'note',
+          payload: { text: 'virtual clock deadline settlement' },
+        });
+      } catch {
+        // The settlement may finish the match; the final snapshot is authoritative.
+      }
+      clockExpiries += 1;
+      finalSnapshot = await snapshotOf(0);
       break;
     }
     let found;
@@ -1118,6 +1165,11 @@ export async function simulateMatch(engine, spec) {
       break;
     }
     const { seatId, snapshot } = found;
+    actorOpportunities[seatId] = (actorOpportunities[seatId] ?? 0) + 1;
+    if (snapshot.finale?.active) {
+      finaleActionsBySeat[seatId] = (finaleActionsBySeat[seatId] ?? 0) + 1;
+    }
+    advanceActorCursor(seatId);
     if ((snapshot.public.eliminatedSeats ?? []).includes(seatId)) {
       spectatorActions[seatId] = (spectatorActions[seatId] ?? 0) + 1;
     }
@@ -1149,6 +1201,7 @@ export async function simulateMatch(engine, spec) {
       });
       staleRetries = 0;
       step += 1;
+      advanceClock();
       const key = actionKey(decision);
       actionsBySeat[seatId].total = (actionsBySeat[seatId].total ?? 0) + 1;
       actionsBySeat[seatId][decision.type] = (actionsBySeat[seatId][decision.type] ?? 0) + 1;
@@ -1185,6 +1238,9 @@ export async function simulateMatch(engine, spec) {
     }
   }
   latestPublic = finalSnapshot.public ?? latestPublic;
+  if (finalSnapshot.finale?.result?.reason === 'finale_expired') {
+    clockExpiries = Math.max(1, clockExpiries);
+  }
 
   const winner = latestPublic.winner ?? null;
   let status;
@@ -1321,6 +1377,15 @@ export async function simulateMatch(engine, spec) {
     ),
     lakeInspections: history.filter((event) => event.type === 'lake').length,
     actionsBySeat,
+    actorOpportunities,
+    finaleActionsBySeat,
+    clock: {
+      source: injectedNow ? 'injected' : 'virtual',
+      startMs: clockStartMs,
+      stepMs: clockStepMs,
+      endMs: injectedNow ? now() : virtualNow,
+      expiries: clockExpiries,
+    },
     waits: historiesWaitCount(actionsBySeat),
     classicControl: mode === 'classic',
     invalidReason,
