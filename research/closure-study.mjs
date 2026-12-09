@@ -4,6 +4,7 @@
  * Drives the real room/engine policies with virtual room time and no provider.
  * It is intentionally small: 50 seeds x 3 policy mixes x 4 frozen configs.
  */
+import { execFileSync } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { createServer } from 'vite';
 import {
@@ -15,6 +16,7 @@ import {
 } from '../scripts/balance-sim.mjs';
 
 const OUT = '/home/mysti/shared-ma-delivery-20261209/evidence/avalon/t2';
+const EXACT_HEAD = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
 const CONFIGS = [
   { id: 'R0', label: 'R0 classic 5', playerCount: 5, mode: 'classic' },
   { id: '7', label: 'Experimental 7', playerCount: 7, mode: 'expedition' },
@@ -208,7 +210,7 @@ await writeFile(
 const lines = [
   '# Avalon T1 closure study — bounded actual-engine run',
   '',
-  `- Exact head: \`72a25c68b218475c6bd8c6345dcfe6a9d07188d3\``,
+  `- Exact head: \`${EXACT_HEAD}\``,
   `- Seeds: 1..${SEEDS.length}; mixes: ${MIX_NAMES.join(', ')}`,
   `- Configs: ${CONFIGS.map((config) => config.label).join(', ')}`,
   `- Matches: ${rows.length}; runtime: ${((Date.now() - started) / 1000).toFixed(1)}s; virtual clock, no provider/network.`,
