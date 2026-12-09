@@ -211,6 +211,8 @@ export interface RoomStoreOptions {
   random?: () => number;
   /** Test-only expedition rules seam; omitted values are exact R0 defaults. */
   expeditionRules?: Partial<ExpeditionRules>;
+  /** Test-only pre-existing injury seam; never set by production callers. */
+  testInjuredSeats?: readonly number[];
   /** Lake control; defaults to enabled, matching R0. */
   useLakeOfAvalon?: boolean;
   /**
@@ -932,6 +934,7 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
     room.mission = null;
     room.expedition = null;
     room.expeditionResult = null;
+    room.expeditionWitness = new Map();
     room.finale = null;
     room.injuredSeats = new Set();
     room.notes = {};
@@ -1696,6 +1699,9 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
       }
       room.seats.sort((a, b) => a.id - b.id);
       buildMatch(room);
+      if (options.testInjuredSeats) {
+        room.injuredSeats = new Set(options.testInjuredSeats);
+      }
       touch(room);
       await advanceAi(room);
       return buildSnapshot(room, seatId, now());

@@ -506,6 +506,16 @@ test('returning seats keep only their own witness summary and can testify in con
   }
 });
 
+test('ambiguous expedition UI text names no seat or target', async () => {
+  const screen = await vite.ssrLoadModule('/src/multiplayer/expedition-text.ts');
+  const label = screen.describeEvent(
+    { seats: [] },
+    { turn: 7, kind: 'attack', clarity: 'ambiguous' }
+  );
+  assert.match(label, /只聽到聲響/);
+  assert.doesNotMatch(label, /座位|AI-|P0/);
+});
+
 // ── 5. Finale ring obstacle ─────────────────────────────
 const roleOf = new Map([
   [0, { role: 'merlin', side: 'good' }],
@@ -683,9 +693,17 @@ async function driveToFinale(ctx, evilFirstRound = false) {
   throw new Error('Finale did not start');
 }
 
-test('casualty rule: temporary injuries keep a finale seat; elimination removes it', () => {
-  const seats = room.finaleSeatIds([0, 1, 2, 3, 4, 5, 6], [5]);
-  assert.deepEqual(seats, [0, 1, 2, 3, 4, 6]);
-  assert.equal(seats.includes(5), false);
-  assert.equal(seats.includes(4), true, 'temporary injured seats are not filtered');
+test('room-level: a temporary injured seat is still in the actual finale roster', async () => {
+  const store = fastStore({
+    variant: { playerCount: 7 },
+    testInjuredSeats: [4],
+  });
+  const ctx = await fullExperimental(store, 7);
+  const opening = await snap(ctx, 0);
+  assert.equal((opening.public.injuredSeatIds ?? []).includes(4), true);
+  const finale = await driveToFinale(ctx);
+  assert.equal(finale.finale.seats.length, 7);
+  assert.equal(finale.finale.seats.some((seat) => seat.seatId === 4), true);
+  const pure = room.finaleSeatIds([0, 1, 2, 3, 4, 5, 6], [5]);
+  assert.deepEqual(pure, [0, 1, 2, 3, 4, 6]);
 });

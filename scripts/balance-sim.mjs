@@ -660,6 +660,9 @@ function maybeClaim(snapshot, context, policyName) {
 function decide(policyName, snapshot, context) {
   observeSnapshot(snapshot, context);
   const permitted = snapshot.permittedActions;
+  if (snapshot.finale?.active) {
+    return chooseFinaleDecision(snapshot, context);
+  }
   if (permitted.canConfirmRole) return { type: 'confirm-role', payload: {} };
   const claim = maybeClaim(snapshot, context, policyName);
   if (claim) return claim;
@@ -687,6 +690,49 @@ function decide(policyName, snapshot, context) {
     const targetId = chooseAssassinationTarget(snapshot, context, policyName);
     if (targetId === null) return null;
     return { type: 'assassinate', payload: { targetId } };
+  }
+  return null;
+}
+
+/**
+ * Bounded policy for the interactive finale. It reads only the seat's own
+ * public arena view and private role, never the evaluator role map.
+ */
+function chooseFinaleDecision(snapshot, context) {
+  const view = snapshot.finale;
+  const self = view?.self;
+  if (!view?.active || !self) return null;
+  const pick = (values) => values[Math.floor(context.rng() * values.length)];
+
+  if (self.attemptTargets.length > 0 && snapshot.private.role === 'assassin') {
+    return { type: 'finale-attempt', payload: { targetId: pick(self.attemptTargets) } };
+  }
+  if (self.protectTargets.length > 0 && !self.hasProtected && context.rng() < 0.75) {
+    return { type: 'finale-protect', payload: { targetId: pick(self.protectTargets) } };
+  }
+  if (self.legalMoves.length > 0) {
+    const others = view.seats.filter((seat) => seat.seatId !== self.seatId);
+    const destination = self.legalMoves
+      .map((cell) => ({
+        cell,
+        distance: Math.min(
+          ...others.map(
+            (seat) => Math.abs(seat.x - cell.x) + Math.abs(seat.y - cell.y)
+          )
+        ),
+      }))
+      .sort(
+        (left, right) =>
+          left.distance - right.distance ||
+          left.cell.y - right.cell.y ||
+          left.cell.x - right.cell.x
+      )[0]?.cell;
+    if (destination) {
+      return { type: 'finale-move', payload: { x: destination.x, y: destination.y } };
+    }
+  }
+  if (self.protectTargets.length > 0 && !self.hasProtected) {
+    return { type: 'finale-protect', payload: { targetId: pick(self.protectTargets) } };
   }
   return null;
 }
@@ -746,6 +792,7 @@ export async function simulateMatch(engine, spec) {
     rules = {},
     lake = true,
     playerCount = 5,
+    experimental = false,
     roleComposition,
     casualtyRegime = 'temporary',
     victoryRule = 'classic',
@@ -785,7 +832,11 @@ export async function simulateMatch(engine, spec) {
     ...(variantConfig ? { variant: variantConfig } : {}),
   });
 
-  const host = await store.createRoom({ name: 'Sim0', mode });
+  const host = await store.createRoom({
+    name: 'Sim0',
+    mode,
+    ...(experimental ? { seats: playerCount } : {}),
+  });
   const roomId = host.roomId;
   const joinCode = host.joinCode;
   const members = [{ seatId: 0, token: host.token }];
@@ -939,16 +990,21 @@ export async function simulateMatch(engine, spec) {
       restorationEvents.push({ round: result.round, seatIds: restored });
     }
     const departed = team.length;
-    const returned = departed - injured.length;
+    const returnedSeatIds = [
+      ...(result.returnedSeatIds ?? team.filter((seatId) => !injured.includes(seatId))),
+    ];
+    const absentSeatIds = [...(result.absentSeatIds ?? injured)];
     expeditions.push({
       round: result.round,
       team,
       outcome: result.outcome,
       turnCount: result.turnCount,
       injuredSeatIds: injured,
+      returnedSeatIds,
+      absentSeatIds,
       departed,
-      returned,
-      threeDepartedOneReturning: departed === 3 && returned === 1,
+      returned: returnedSeatIds.length,
+      threeDepartedOneReturning: departed === 3 && returnedSeatIds.length === 1,
     });
     if (
       result.outcome === 'fail' &&
@@ -974,6 +1030,19 @@ export async function simulateMatch(engine, spec) {
         }
       }
       return { reason: 'reveal-without-confirmable-seat', snapshot: base };
+    }
+    if (base.finale?.active) {
+      for (const member of members) {
+        const snapshot = await snapshotOf(member.seatId);
+        if (
+          snapshot.permittedActions.canFinaleMove ||
+          snapshot.permittedActions.canFinaleProtect ||
+          snapshot.permittedActions.canFinaleAttempt
+        ) {
+          return { seatId: member.seatId, snapshot };
+        }
+      }
+      return { reason: 'finale-without-actor', snapshot: base };
     }
     const phase = base.public.phase;
     if (phase === 'proposing') {
@@ -1229,6 +1298,15 @@ export async function simulateMatch(engine, spec) {
     restorationEvents,
     firstStrike,
     assassination,
+    finale: finalSnapshot.finale
+      ? {
+          status: finalSnapshot.finale.status,
+          result: finalSnapshot.finale.result ?? null,
+          participants: [...finalSnapshot.finale.seats.map((seat) => seat.seatId)],
+          obstacles: [...finalSnapshot.finale.obstacles],
+          attemptUsed: finalSnapshot.finale.attemptMade,
+        }
+      : null,
     claims: claims.length,
     claimRecords: claimRecordsForRow,
     claimStats,

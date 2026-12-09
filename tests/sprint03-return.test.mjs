@@ -321,7 +321,7 @@ test('return publishes success/fail and injuries but not private attacker identi
 
 test('injured seat can still vote, chat and claim', async () => {
   const store = fastStore();
-  const { ctx, returned } = await failedExpedition(store);
+  const { ctx, team, returned } = await failedExpedition(store);
   assert.equal(returned.public.injuredSeatIds.length > 0, true);
   const injured = returned.public.injuredSeatIds[0];
 
@@ -359,7 +359,7 @@ test('injured seat can still vote, chat and claim', async () => {
 
 test('injured seat is excluded from the next expedition but keeps council agency', async () => {
   const store = fastStore();
-  const { ctx, returned } = await failedExpedition(store);
+  const { ctx, team, returned } = await failedExpedition(store);
   const injuredSeats = returned.public.injuredSeatIds;
   const injured = injuredSeats[0];
   const eligible = [0, 1, 2, 3, 4].filter((seatId) => !injuredSeats.includes(seatId));
@@ -509,7 +509,7 @@ test('classic room has no injury or return state', async () => {
 
 test('finished room remains finished and replay clears injuries', async () => {
   const store = fastStore();
-  const { ctx, returned } = await failedExpedition(store);
+  const { ctx, team, returned } = await failedExpedition(store);
   assert.equal(returned.public.injuredSeatIds.length > 0, true);
 
   const injuredSeats = returned.public.injuredSeatIds;
@@ -535,6 +535,12 @@ test('finished room remains finished and replay clears injuries', async () => {
   const stillFinished = await ctx.store.getSnapshot(ctx.roomId, 0, memberOf(ctx, 0).token);
   assert.equal(stillFinished.phase, 'finished');
   assert.equal(stillFinished.matchId, finished.matchId);
+  let witnessSeat = null;
+  for (const seatId of team) {
+    const seatView = await snap(ctx, seatId);
+    if (Array.isArray(seatView.private.expeditionWitness)) witnessSeat = seatId;
+  }
+  assert.notEqual(witnessSeat, null, 'a returning seat carries its own witness summary');
 
   const replayed = await ctx.store.replay(ctx.roomId, 0, memberOf(ctx, 0).token);
   assert.equal(replayed.phase, 'reveal');
@@ -543,5 +549,11 @@ test('finished room remains finished and replay clears injuries', async () => {
   assert.deepEqual(replayed.public.injuredSeatIds, []);
   assert.equal('expeditionResult' in replayed.public, false);
   assert.equal('expedition' in replayed.public, false);
+  const replayedWitness = await snap(ctx, witnessSeat);
+  assert.equal(
+    'expeditionWitness' in replayedWitness.private,
+    false,
+    'replay must not retain the prior match private witness summary'
+  );
   assert.equal('expedition' in replayed, false);
 });
