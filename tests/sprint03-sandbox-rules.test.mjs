@@ -96,6 +96,8 @@ test('all-good team has no ambush/guardian and can reach the objective', () => {
     outcome: 'success',
     turnCount: state.turn,
     injuredSeatIds: [],
+    returnedSeatIds: [0, 1],
+    absentSeatIds: [],
   });
 });
 
@@ -223,6 +225,8 @@ test('evil sabotage still fails without a classic fail card, and good retaliatio
   retaliate = expAction(retaliate, 2, 'move', { x: 1, y: 2 });
   retaliate = expAction(retaliate, 2, 'move', { x: 1, y: 1 });
   retaliate = expAction(retaliate, 0, 'attack', { target: 1 });
+  // Seat 1 must be adjacent to the later attacker to witness that attack.
+  retaliate = expAction(retaliate, 1, 'move', { x: 1, y: 2 });
   retaliate = expAction(retaliate, 0, 'wait');
   retaliate = expAction(retaliate, 1, 'wait');
   retaliate = expAction(retaliate, 2, 'attack', { target: 0 });

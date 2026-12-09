@@ -114,14 +114,19 @@ export default function FinaleScreen({
               Array.from({ length: view.grid.width }, (_, x) => {
                 const occupant = seatAt(x, y);
                 const isSelf = occupant?.seatId === snapshot.private.seatId;
+                const isObstacle = view.obstacles.some(
+                  (cell) => cell.x === x && cell.y === y
+                );
                 const isMove = Boolean(
                   self && self.legalMoves.some((cell) => cell.x === x && cell.y === y)
                 );
-                const label = occupant
-                  ? isSelf
-                    ? '你'
-                    : nameOf(snapshot, occupant.seatId)
-                  : '空地';
+                const label = isObstacle
+                  ? '障礙'
+                  : occupant
+                    ? isSelf
+                      ? '你'
+                      : nameOf(snapshot, occupant.seatId)
+                    : '空地';
                 return (
                   <div
                     key={`${x}-${y}`}
@@ -129,7 +134,9 @@ export default function FinaleScreen({
                     aria-label={`(${x}, ${y}) ${label}`}
                     data-testid={`friends-finale-cell-${x}-${y}`}
                     className={`min-h-12 rounded-sm border p-1 text-center text-[10px] leading-tight ${
-                      isSelf
+                      isObstacle
+                        ? 'border-stone-600 bg-stone-800 text-stone-300'
+                        : isSelf
                         ? 'border-sky-700 bg-sky-950/40 text-sky-200'
                         : occupant
                           ? 'border-amber-800 bg-amber-950/20 text-amber-200'

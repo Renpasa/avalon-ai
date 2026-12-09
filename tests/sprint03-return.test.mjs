@@ -295,10 +295,14 @@ test('return publishes success/fail and injuries but not private attacker identi
   assert.equal(result.injuredNames.length, team.length);
   assert.match(result.note, /not public proof|私人遭遇事件不是公開證據/);
   assert.deepEqual(Object.keys(result).sort(), [
+    'absentNames',
+    'absentSeatIds',
     'injuredNames',
     'injuredSeatIds',
     'note',
     'outcome',
+    'returnedNames',
+    'returnedSeatIds',
     'round',
     'team',
     'turnCount',

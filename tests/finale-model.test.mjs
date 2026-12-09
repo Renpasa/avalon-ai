@@ -659,7 +659,7 @@ test('evaluator-only assassination recording matches the actual engine end reaso
   assert.equal(hitRow.assassination.target, merlin.seatId);
 
   const noAssassination = await sim.simulateMatch(engine, {
-    seed: 3,
+    seed: 14,
     mix: 'all_random',
     mode: 'expedition',
     maxSteps: 5000,

@@ -487,6 +487,8 @@ test('range, cooldown, turn, duplicate and wrong-actor actions are rejected serv
     outcome: 'fail',
     turnCount: 20,
     injuredSeatIds: [],
+    returnedSeatIds: [0],
+    absentSeatIds: [],
   });
   assert.throws(
     () => expAction(timed, 0, 'wait'),
@@ -724,10 +726,14 @@ test('public return outcome contains no secret betrayal identity', () => {
 
   const result = expedition.buildExpeditionResult(state, (seatId) => `P${seatId}`);
   assert.deepEqual(Object.keys(result).sort(), [
+    'absentNames',
+    'absentSeatIds',
     'injuredNames',
     'injuredSeatIds',
     'note',
     'outcome',
+    'returnedNames',
+    'returnedSeatIds',
     'round',
     'team',
     'turnCount',

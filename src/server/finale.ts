@@ -15,6 +15,14 @@ export const FINALE_GRID_HEIGHT = 7;
 export const FINALE_AI_START_DELAY_MS = 2_000;
 export const FINALE_AI_STEP_MS = 1_000;
 
+/** Fixed centre-table obstacles; never on the outer spawn ring. */
+export const FINALE_OBSTACLES: readonly FinaleCell[] = Object.freeze([
+  Object.freeze({ x: 0, y: 0 }),
+  Object.freeze({ x: 6, y: 0 }),
+  Object.freeze({ x: 0, y: 6 }),
+  Object.freeze({ x: 6, y: 6 }),
+]);
+
 export type FinaleStatus = 'active' | 'good' | 'evil';
 export type FinaleEndReason =
   | 'finale_hit'
@@ -49,6 +57,8 @@ export interface FinaleState {
   /** Hidden: shielded seats and the one protection each seat may raise. */
   readonly protectedTargets: readonly number[];
   readonly protectors: readonly number[];
+  /** Hidden target -> protector guard; valid only while the protector stays adjacent. */
+  readonly guards: Readonly<Record<number, number>>;
   readonly attemptUsed: boolean;
   readonly attemptBy: number | null;
   readonly attemptTarget: number | null;
@@ -64,6 +74,7 @@ export interface FinalePublicView {
   durationMs: number;
   remainingMs: number;
   grid: { width: number; height: number };
+  obstacles: FinaleCell[];
   seats: { seatId: number; x: number; y: number }[];
   attemptMade: boolean;
   events: FinaleEvent[];
@@ -160,6 +171,19 @@ function distance(a: FinaleCell, b: FinaleCell): number {
   return Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
 }
 
+function isObstacle(cell: FinaleCell): boolean {
+  return FINALE_OBSTACLES.some((obstacle) => obstacle.x === cell.x && obstacle.y === cell.y);
+}
+
+function guardFor(state: FinaleState, targetId: number): number | null {
+  const protector = state.guards[targetId];
+  if (protector === undefined) return null;
+  const own = state.positions[protector];
+  const target = state.positions[targetId];
+  if (!own || !target || distance(own, target) !== 1) return null;
+  return protector;
+}
+
 function occupiedByOthers(
   state: FinaleState,
   seatId: number,
@@ -223,6 +247,7 @@ export function createFinale(input: {
     positions: Object.freeze(positions),
     protectedTargets: Object.freeze([]),
     protectors: Object.freeze([]),
+    guards: Object.freeze({}),
     attemptUsed: false,
     attemptBy: null,
     attemptTarget: null,
@@ -312,6 +337,9 @@ export function applyFinaleAction(
 
   if (input.action === 'move') {
     const destination = parseCell(input.x, input.y);
+    if (isObstacle(destination)) {
+      throw new FinaleError('MOVE_BLOCKED', 'That cell is obstructed by the round table');
+    }
     if (distance(own, destination) !== 1) {
       throw new FinaleError('MOVE_RANGE', 'A move is exactly one orthogonal cell');
     }
@@ -364,6 +392,7 @@ export function applyFinaleAction(
       ...state,
       protectors,
       protectedTargets: Object.freeze([...state.protectedTargets, targetId]),
+      guards: Object.freeze({ ...state.guards, [targetId]: input.seatId }),
     };
   }
 
@@ -399,7 +428,7 @@ export function applyFinaleAction(
     kind: 'attempt',
     seatId: input.seatId,
   });
-  if (state.protectedTargets.includes(targetId)) {
+  if (guardFor(state, targetId) !== null) {
     return finish(withAttempt, 'good', 'finale_protected', input.now);
   }
   return withAttempt;
@@ -415,7 +444,7 @@ export function resolveFinaleAttempt(
   now: number
 ): FinaleState {
   if (!state.attemptUsed || state.status !== 'active') return state;
-  if (state.protectedTargets.includes(state.attemptTarget ?? -1)) {
+  if (state.attemptTarget !== null && guardFor(state, state.attemptTarget) !== null) {
     return finish(state, 'good', 'finale_protected', now);
   }
   return finish(
@@ -441,7 +470,7 @@ export function finaleViewFor(
           seatId,
           x: own.x,
           y: own.y,
-          protected: state.protectedTargets.includes(seatId),
+          protected: guardFor(state, seatId) !== null,
           hasProtected: state.protectors.includes(seatId),
           legalMoves: active
             ? [
@@ -455,6 +484,7 @@ export function finaleViewFor(
                   cell.y >= 0 &&
                   cell.x < FINALE_GRID_WIDTH &&
                   cell.y < FINALE_GRID_HEIGHT &&
+                  !isObstacle(cell) &&
                   !occupiedByOthers(state, seatId, cell)
               )
             : [],
@@ -478,6 +508,7 @@ export function finaleViewFor(
     durationMs: state.durationMs,
     remainingMs: finaleRemainingMs(state, options.now),
     grid: { width: FINALE_GRID_WIDTH, height: FINALE_GRID_HEIGHT },
+    obstacles: FINALE_OBSTACLES.map((cell) => ({ ...cell })),
     seats: state.participants.map((participantId) => {
       const position = state.positions[participantId];
       return { seatId: participantId, x: position.x, y: position.y };

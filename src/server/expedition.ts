@@ -123,6 +123,9 @@ export interface ExpeditionEvent {
   readonly note?: string;
   readonly outcome?: 'success' | 'fail';
   readonly reason?: ExpeditionEndReason;
+  /** Server-only observer bands for sensitive events. Never projected raw. */
+  readonly witnessedBy?: readonly number[];
+  readonly heardBy?: readonly number[];
 }
 
 export interface ExpeditionState {
@@ -198,6 +201,7 @@ export interface ExpeditionEventView {
   readonly note?: string;
   readonly outcome?: 'success' | 'fail';
   readonly reason?: ExpeditionEndReason;
+  readonly clarity?: 'clear' | 'ambiguous';
 }
 
 export interface ExpeditionView {
@@ -229,12 +233,16 @@ export interface ExpeditionOutcome {
   readonly outcome: 'success' | 'fail';
   readonly turnCount: number;
   readonly injuredSeatIds: readonly number[];
+  readonly returnedSeatIds: readonly number[];
+  readonly absentSeatIds: readonly number[];
 }
 
 export interface ExpeditionResult extends ExpeditionOutcome {
   readonly round: number;
   readonly team: readonly number[];
   readonly injuredNames: readonly string[];
+  readonly returnedNames: readonly string[];
+  readonly absentNames: readonly string[];
   readonly note: string;
 }
 
@@ -334,6 +342,76 @@ function appendEvent(events: readonly ExpeditionEvent[], event: ExpeditionEvent)
   return next.length > MAX_EVENTS ? next.slice(next.length - MAX_EVENTS) : next;
 }
 
+function observersFor(
+  participants: Readonly<Record<number, ExpeditionParticipant>>,
+  center: ExpeditionCell,
+  actorId?: number,
+  targetId?: number
+): { witnessedBy: number[]; heardBy: number[] } {
+  const witnessedBy = new Set<number>();
+  const heardBy = new Set<number>();
+  if (actorId !== undefined) witnessedBy.add(actorId);
+  if (targetId !== undefined) witnessedBy.add(targetId);
+  for (const entry of Object.values(participants)) {
+    if (entry.hp <= 0 || witnessedBy.has(entry.seatId)) continue;
+    const distance = manhattan(entry, center);
+    if (distance <= 1) witnessedBy.add(entry.seatId);
+    else if (distance === 2) heardBy.add(entry.seatId);
+  }
+  return {
+    witnessedBy: sortedSeats([...witnessedBy]),
+    heardBy: sortedSeats([...heardBy].filter((seatId) => !witnessedBy.has(seatId))),
+  };
+}
+
+function observedEvent(
+  participants: Readonly<Record<number, ExpeditionParticipant>>,
+  event: ExpeditionEvent,
+  center: ExpeditionCell,
+  targetId?: number
+): ExpeditionEvent {
+  const observers = observersFor(participants, center, event.seatId, targetId);
+  return { ...event, ...observers };
+}
+
+function viewEvent(event: ExpeditionEvent, seatId: number): ExpeditionEventView | null {
+  const { witnessedBy, heardBy, ...publicEvent } = event;
+  if (!witnessedBy && !heardBy) return { ...publicEvent };
+  if (witnessedBy?.includes(seatId)) {
+    return { ...publicEvent, clarity: 'clear' };
+  }
+  if (heardBy?.includes(seatId)) {
+    return { turn: event.turn, kind: event.kind, clarity: 'ambiguous' };
+  }
+  return null;
+}
+
+function visibleEventsFor(state: ExpeditionState, seatId: number): ExpeditionEventView[] {
+  const visible: ExpeditionEventView[] = [];
+  for (const event of state.events) {
+    const projected = viewEvent(event, seatId);
+    if (projected) visible.push(projected);
+  }
+  return visible;
+}
+
+/** Private return summary: sensitive events are retained beyond the public 40-event tail. */
+export function expeditionWitnessFor(
+  state: ExpeditionState,
+  seatId: number
+): ExpeditionEventView[] {
+  if (!state.team.includes(seatId)) return [];
+  const events: ExpeditionEventView[] = [];
+  for (const event of state.events) {
+    if (event.kind !== 'attack' && event.kind !== 'guardian' && event.kind !== 'down') {
+      continue;
+    }
+    const projected = viewEvent(event, seatId);
+    if (projected) events.push(projected);
+  }
+  return events;
+}
+
 function participantView(
   entry: ExpeditionParticipant,
   rules: ExpeditionRules
@@ -355,7 +433,9 @@ function participantView(
  * Behavior evidence, not alignment: every seat that performed a visible
  * teammate attack. An attack on the guardian or an empty event is ignored.
  */
-function hostileSeatIdsOf(events: readonly ExpeditionEvent[]): number[] {
+function hostileSeatIdsOf(
+  events: readonly (ExpeditionEvent | ExpeditionEventView)[]
+): number[] {
   const hostile = new Set<number>();
   for (const event of events) {
     if (
@@ -489,7 +569,8 @@ export function expeditionViewFor(state: ExpeditionState, seatId: number): Exped
   const selfView = participantView(self, state.rules);
   const canAct = state.status === 'active' && self.hp > 0 && self.ap > 0;
   const teammateIds = adjacentTeammates(state, seatId);
-  const hostileSeatIds = hostileSeatIdsOf(state.events);
+  const visibleEvents = visibleEventsFor(state, seatId);
+  const hostileSeatIds = hostileSeatIdsOf(visibleEvents);
   const attackableTeammateIds = attackableTeammateIdsFor(
     self,
     teammateIds,
@@ -510,7 +591,7 @@ export function expeditionViewFor(state: ExpeditionState, seatId: number): Exped
       maxHp: state.guardian.maxHp,
     },
     participants: state.team.map((id) => participantView(state.participants[id], state.rules)),
-    events: state.events.slice(-40).map((event) => ({ ...event })),
+    events: visibleEvents.slice(-40),
     self: { ...selfView, canAct },
     legalMoves: legalMovesFor(state, seatId),
     canAttackGuardian:
@@ -538,7 +619,12 @@ export function publicExpeditionStatus(state: ExpeditionState): ExpeditionPublic
 
 export function expeditionOutcome(state: ExpeditionState): ExpeditionOutcome | null {
   if (state.status === 'active') return null;
-  const injuredSeatIds = sortedSeats(
+  const returnedSeatIds = sortedSeats(
+    Object.values(state.participants)
+      .filter((entry) => entry.hp > 0)
+      .map((entry) => entry.seatId)
+  );
+  const absentSeatIds = sortedSeats(
     Object.values(state.participants)
       .filter((entry) => entry.hp <= 0)
       .map((entry) => entry.seatId)
@@ -546,7 +632,9 @@ export function expeditionOutcome(state: ExpeditionState): ExpeditionOutcome | n
   return {
     outcome: state.status === 'success' ? 'success' : 'fail',
     turnCount: state.turn,
-    injuredSeatIds,
+    injuredSeatIds: absentSeatIds,
+    returnedSeatIds,
+    absentSeatIds,
   };
 }
 
@@ -561,6 +649,8 @@ export function buildExpeditionResult(
     round: state.round,
     team: [...state.team],
     injuredNames: outcome.injuredSeatIds.map((seatId) => nameOf(seatId)),
+    returnedNames: outcome.returnedSeatIds.map((seatId) => nameOf(seatId)),
+    absentNames: outcome.absentSeatIds.map((seatId) => nameOf(seatId)),
     note: EXPEDITION_RETURN_NOTE,
   };
 }
@@ -746,18 +836,25 @@ function resolveGuardianTurn(
     return { guardian, participants, events: nextEvents, downedSeatId: null };
   }
   const damaged = applyDamage(participants, target.seatId, 1);
-  nextEvents = appendEvent(nextEvents, {
-    turn,
-    kind: 'guardian',
-    seatId: target.seatId,
-    damage: 1,
-  });
+  nextEvents = appendEvent(
+    nextEvents,
+    observedEvent(
+      participants,
+      { turn, kind: 'guardian', seatId: target.seatId, damage: 1 },
+      { x: target.x, y: target.y },
+      target.seatId
+    )
+  );
   if (damaged.downed) {
-    nextEvents = appendEvent(nextEvents, {
-      turn,
-      kind: 'down',
-      seatId: target.seatId,
-    });
+    nextEvents = appendEvent(
+      nextEvents,
+      observedEvent(
+        participants,
+        { turn, kind: 'down', seatId: target.seatId },
+        { x: target.x, y: target.y },
+        target.seatId
+      )
+    );
   }
   return {
     guardian,
@@ -927,13 +1024,20 @@ export function applyExpeditionAction(
       }
       guardian = { ...guardian, hp: Math.max(0, guardian.hp - 1) };
       nextActor.cooldown = state.rules.attackCooldown;
-      events = appendEvent(events, {
-        turn: state.turn,
-        kind: 'attack',
-        seatId: actor.seatId,
-        target: 'guardian',
-        damage: 1,
-      });
+      events = appendEvent(
+        events,
+        observedEvent(
+          state.participants,
+          {
+            turn: state.turn,
+            kind: 'attack',
+            seatId: actor.seatId,
+            target: 'guardian',
+            damage: 1,
+          },
+          { x: actor.x, y: actor.y }
+        )
+      );
       if (guardian.hp === 0) {
         events = appendEvent(events, {
           turn: state.turn,
@@ -955,7 +1059,7 @@ export function applyExpeditionAction(
       }
       if (
         actor.side !== 'evil' &&
-        !hostileSeatIdsOf(state.events).includes(targetId)
+        !hostileSeatIdsOf(visibleEventsFor(state, actor.seatId)).includes(targetId)
       ) {
         throw new ExpeditionError(
           'FORBIDDEN',
@@ -968,20 +1072,32 @@ export function applyExpeditionAction(
       const damaged = applyDamage(participants, targetId, 1);
       participants[targetId] = damaged.participants[targetId];
       nextActor.cooldown = state.rules.attackCooldown;
-      events = appendEvent(events, {
-        turn: state.turn,
-        kind: 'attack',
-        seatId: actor.seatId,
-        target: targetId,
-        damage: 1,
-      });
+      events = appendEvent(
+        events,
+        observedEvent(
+          state.participants,
+          {
+            turn: state.turn,
+            kind: 'attack',
+            seatId: actor.seatId,
+            target: targetId,
+            damage: 1,
+          },
+          { x: actor.x, y: actor.y },
+          targetId
+        )
+      );
       if (damaged.downed) {
         downCause = 'betrayal';
-        events = appendEvent(events, {
-          turn: state.turn,
-          kind: 'down',
-          seatId: targetId,
-        });
+        events = appendEvent(
+          events,
+          observedEvent(
+            state.participants,
+            { turn: state.turn, kind: 'down', seatId: targetId },
+            { x: target.x, y: target.y },
+            targetId
+          )
+        );
       }
     } else {
       throw new ExpeditionError('TARGET_INVALID', 'An attack needs a guardian or teammate target');
@@ -1204,7 +1320,7 @@ export function expeditionAiContext(
 ): ExpeditionAiContext {
   const self = state.participants[seatId];
   if (!self) throw new ExpeditionError('ACTOR', 'That seat is not on the expedition');
-  const hostileSeatIds = hostileSeatIdsOf(state.events);
+  const hostileSeatIds = hostileSeatIdsOf(visibleEventsFor(state, seatId));
   const adjacentIds = adjacentTeammates(state, seatId);
   return {
     matchId: state.matchId,

@@ -50,6 +50,7 @@ export interface PrivateView {
   visible: VisiblePlayer[];
   privateFacts: PrivateFact[];
   note: string;
+  expeditionWitness?: ExpeditionEventView[];
   allRoles?: RoleRevealEntry[];
 }
 
@@ -151,6 +152,7 @@ export interface ExpeditionEventView {
   note?: string;
   outcome?: 'success' | 'fail';
   reason?: string;
+  clarity?: 'clear' | 'ambiguous';
 }
 
 export interface ExpeditionView {
@@ -183,6 +185,10 @@ export interface ExpeditionResult {
   team: number[];
   injuredSeatIds: number[];
   injuredNames: string[];
+  returnedSeatIds: number[];
+  returnedNames: string[];
+  absentSeatIds: number[];
+  absentNames: string[];
   note: string;
 }
 
@@ -218,6 +224,7 @@ export interface FinaleView {
   durationMs: number;
   remainingMs: number;
   grid: { width: number; height: number };
+  obstacles: { x: number; y: number }[];
   seats: FinaleSeatView[];
   attemptMade: boolean;
   events: FinaleEventView[];

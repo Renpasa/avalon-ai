@@ -57,10 +57,12 @@ import {
   createExpedition,
   expeditionOutcome,
   expeditionViewFor,
+  expeditionWitnessFor,
   publicExpeditionStatus,
   resolveExpeditionMission,
   resolveFielding,
   type ExpeditionResult,
+  type ExpeditionEventView,
   type ExpeditionRules,
   type ExpeditionState,
   type ExpeditionView,
@@ -125,6 +127,8 @@ export interface PrivateView {
   visible: VisiblePlayer[];
   privateFacts: PrivateFact[];
   note: string;
+  /** This seat's own post-expedition observations; never another seat's. */
+  expeditionWitness?: readonly ExpeditionEventView[];
   allRoles?: RoleRevealEntry[];
 }
 
@@ -242,6 +246,8 @@ interface InternalRoom {
   mission: SecretMissionRound | null;
   expedition: ExpeditionState | null;
   expeditionResult: ExpeditionResult | null;
+  /** Per-seat post-return observations; cleared when the next expedition starts. */
+  expeditionWitness: Map<number, readonly ExpeditionEventView[]>;
   finale: FinaleState | null;
   injuredSeats: Set<number>;
   notes: Record<number, string>;
@@ -349,6 +355,7 @@ function buildSnapshot(room: InternalRoom, seatId: number, at: number): RoomSnap
     : [];
 
   const privateFacts = state?.privateFacts?.[seatId] ?? [];
+  const expeditionWitness = room.expeditionWitness.get(seatId);
   const allRoles =
     room.phase === 'finished' && room.players.length > 0
       ? room.players.map((entry) => ({
@@ -368,6 +375,9 @@ function buildSnapshot(room: InternalRoom, seatId: number, at: number): RoomSnap
     visible,
     privateFacts: [...privateFacts],
     note: room.notes[seatId] ?? '',
+    ...(expeditionWitness && expeditionWitness.length > 0
+      ? { expeditionWitness: expeditionWitness.map((event) => ({ ...event })) }
+      : {}),
     ...(allRoles ? { allRoles } : {}),
   };
 
@@ -662,6 +672,15 @@ function asFinaleRoomError(error: unknown): RoomError {
   return asRoomError(error);
 }
 
+/**
+ * Frozen sandbox casualty rule: temporary injuries keep a seat in the finale;
+ * only elimination removes it. Role/attempt authority remains in the finale.
+ */
+export function finaleSeatIds(allSeats: readonly number[], eliminatedSeats: readonly number[]): number[] {
+  const eliminated = new Set(eliminatedSeats);
+  return allSeats.filter((seatId) => !eliminated.has(seatId));
+}
+
 export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
   const now = options.now ?? (() => Date.now());
   const roomTtlMs = options.roomTtlMs ?? DEFAULT_TTL_MS;
@@ -757,10 +776,10 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
   function ensureFinale(room: InternalRoom): void {
     if (!room.experimental || room.finale || !room.state) return;
     if (room.state.phase !== 'assassination') return;
-    const eliminated = new Set(room.state.eliminatedSeats ?? []);
-    const participants = room.seats
-      .map((seat) => seat.id)
-      .filter((seatId) => !eliminated.has(seatId));
+    const participants = finaleSeatIds(
+      room.seats.map((seat) => seat.id),
+      room.state.eliminatedSeats ?? []
+    );
     if (participants.length === 0) return;
     room.finale = createFinale({
       matchId: room.state.matchId,
@@ -966,6 +985,7 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
     const sideOf = (seatId: number): Side =>
       room.players.find((player) => player.id === seatId)?.side ?? 'good';
     room.expedition = createExpedition(state.matchId, state.round, team, sideOf, expeditionRules);
+    room.expeditionWitness = new Map();
     // Injuries remain visible while the seat sits this expedition out; they
     // expire when the expedition returns to council (finalizeExpedition).
   }
@@ -974,6 +994,12 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
     const expedition = room.expedition;
     if (!expedition || !room.state || expedition.status === 'active') return;
     const outcome = expeditionOutcome(expedition);
+    room.expeditionWitness = new Map(
+      expedition.team.map((seatId) => [
+        seatId,
+        expeditionWitnessFor(expedition, seatId),
+      ])
+    );
     room.expeditionResult = buildExpeditionResult(
       expedition,
       (seatId) => room.seats.find((entry) => entry.id === seatId)?.name ?? `座位 ${seatId + 1}`
@@ -1567,6 +1593,7 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
         mission: null,
         expedition: null,
         expeditionResult: null,
+        expeditionWitness: new Map(),
         finale: null,
         injuredSeats: new Set(),
         notes: {},

@@ -80,6 +80,25 @@ export function ExpeditionReturnPanel({ snapshot }: { snapshot: RoomSnapshot }) 
           {result.injuredNames.length > 0 ? result.injuredNames.join('、') : '無'}
         </span>
       </p>
+      <p className="text-sm text-stone-300">
+        返回：{result.returnedNames?.length > 0 ? result.returnedNames.join('、') : '無'}
+        ／未返回：{result.absentNames?.length > 0 ? result.absentNames.join('、') : '無'}
+      </p>
+      {snapshot.private.expeditionWitness && snapshot.private.expeditionWitness.length > 0 && (
+        <details className="rounded-sm border border-stone-800 bg-stone-950/40 p-2 text-xs text-stone-400">
+          <summary className="cursor-pointer font-bold text-stone-300">
+            你的私人遠征觀察（只有你看見）
+          </summary>
+          <ul className="mt-2 space-y-1">
+            {snapshot.private.expeditionWitness.slice(-8).map((event, index) => (
+              <li key={`${event.turn}-${event.kind}-${index}`}>
+                第 {event.turn} 回合 · {event.kind === 'attack' ? '攻擊' : event.kind}
+                {event.clarity === 'ambiguous' ? '（只聽到聲音，無法辨識）' : ''}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       <p data-testid="friends-expedition-result-note" className="text-xs text-stone-500">
         {result.note}
       </p>
