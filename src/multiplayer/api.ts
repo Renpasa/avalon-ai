@@ -166,8 +166,7 @@ export interface ExpeditionView {
   guardian: { x: number; y: number; hp: number; maxHp: number };
   participants: ExpeditionParticipantView[];
   events: ExpeditionEventView[];
-  returning: boolean;
-  self: ExpeditionParticipantView & { canAct: boolean; canReturn: boolean };
+  self: ExpeditionParticipantView & { canAct: boolean };
   legalMoves: { x: number; y: number }[];
   canAttackGuardian: boolean;
   canAttackTeammate: boolean;

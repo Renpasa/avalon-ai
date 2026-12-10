@@ -334,30 +334,10 @@ function moveToward(source, destination) {
   )[0];
 }
 
-async function completeExpeditionReturns(ctx, team) {
-  let view = await ctx.snap(0);
-  for (let step = 0; step < team.length * 2 + 4; step += 1) {
-    if (view.public.expeditionResult) return view;
-    let acted = false;
-    for (const seatId of team) {
-      const seatView = await ctx.snap(seatId);
-      if (seatView.expedition?.self.canReturn) {
-        view = await ctx.act(seatId, 'expedition', { action: 'return' });
-        acted = true;
-        break;
-      }
-    }
-    if (!acted) return view;
-  }
-  throw new Error('Return stage did not resolve');
-}
-
 async function driveExpedition(ctx) {
   for (let step = 0; step < 300; step += 1) {
     const audit = await ctx.snap(0);
-    if (!audit.public.expedition?.active) {
-      return completeExpeditionReturns(ctx, audit.public.expedition.team);
-    }
+    if (!audit.public.expedition?.active) return audit;
     let moved = false;
     for (const seatId of audit.public.expedition.team) {
       const view = await ctx.snap(seatId);

@@ -144,8 +144,6 @@ export interface ExpeditionState {
   readonly objective: ExpeditionCell;
   readonly events: readonly ExpeditionEvent[];
   readonly processedActionIds: readonly string[];
-  /** Explicit post-expedition returns; every living seat must resolve one. */
-  readonly returnedSeatIds: readonly number[];
 }
 
 export interface ExpeditionActionInput {
@@ -168,9 +166,7 @@ export type ExpeditionErrorCode =
   | 'CELL_BLOCKED'
   | 'TARGET_INVALID'
   | 'COOLDOWN'
-  | 'FORBIDDEN'
-  | 'RETURN_NOT_READY'
-  | 'RETURN_COMPLETE';
+  | 'FORBIDDEN';
 
 export class ExpeditionError extends Error {
   readonly code: ExpeditionErrorCode;
@@ -219,6 +215,7 @@ export interface ExpeditionView {
   readonly guardian: { readonly x: number; readonly y: number; readonly hp: number; readonly maxHp: number };
   readonly participants: readonly ExpeditionParticipantView[];
   readonly events: readonly ExpeditionEventView[];
+  readonly self: ExpeditionParticipantView & { readonly canAct: boolean };
   readonly legalMoves: readonly ExpeditionCell[];
   readonly canAttackGuardian: boolean;
   readonly canAttackTeammate: boolean;
@@ -230,12 +227,6 @@ export interface ExpeditionView {
   readonly canInteractObjective: boolean;
   readonly canInteractGuardian: boolean;
   readonly canWait: boolean;
-  /** True after the expedition ended and before every living seat returned. */
-  readonly returning: boolean;
-  readonly self: ExpeditionParticipantView & {
-    readonly canAct: boolean;
-    readonly canReturn: boolean;
-  };
 }
 
 export interface ExpeditionOutcome {
@@ -543,7 +534,6 @@ export function createExpedition(
     objective: { x: EXPEDITION_OBJECTIVE.x, y: EXPEDITION_OBJECTIVE.y },
     events,
     processedActionIds: [],
-    returnedSeatIds: [],
   };
 }
 
@@ -578,8 +568,6 @@ export function expeditionViewFor(state: ExpeditionState, seatId: number): Exped
   if (!self) return null;
   const selfView = participantView(self, state.rules);
   const canAct = state.status === 'active' && self.hp > 0 && self.ap > 0;
-  const returning = expeditionReturnPending(state);
-  const canReturn = returning && self.hp > 0 && !state.returnedSeatIds.includes(seatId);
   const teammateIds = adjacentTeammates(state, seatId);
   const visibleEvents = visibleEventsFor(state, seatId);
   const hostileSeatIds = hostileSeatIdsOf(visibleEvents);
@@ -604,7 +592,7 @@ export function expeditionViewFor(state: ExpeditionState, seatId: number): Exped
     },
     participants: state.team.map((id) => participantView(state.participants[id], state.rules)),
     events: visibleEvents.slice(-40),
-    self: { ...selfView, canAct, canReturn },
+    self: { ...selfView, canAct },
     legalMoves: legalMovesFor(state, seatId),
     canAttackGuardian:
       canAct &&
@@ -622,92 +610,11 @@ export function expeditionViewFor(state: ExpeditionState, seatId: number): Exped
       state.guardian.hp > 0 &&
       manhattan(self, state.guardian) === 1,
     canWait: canAct,
-    returning,
   };
 }
 
 export function publicExpeditionStatus(state: ExpeditionState): ExpeditionPublicStatus {
   return { active: state.status === 'active', team: [...state.team] };
-}
-
-function livingSeatIds(state: ExpeditionState): number[] {
-  return sortedSeats(
-    Object.values(state.participants)
-      .filter((entry) => entry.hp > 0)
-      .map((entry) => entry.seatId)
-  );
-}
-
-/** The return stage is done once every living participant has acted. */
-export function isExpeditionReturnResolved(state: ExpeditionState): boolean {
-  if (state.status === 'active') return false;
-  return livingSeatIds(state).every((seatId) => state.returnedSeatIds.includes(seatId));
-}
-
-export function expeditionReturnPending(state: ExpeditionState): boolean {
-  return state.status !== 'active' && !isExpeditionReturnResolved(state);
-}
-
-export function canReturnFromExpedition(state: ExpeditionState, seatId: number): boolean {
-  if (!expeditionReturnPending(state)) return false;
-  const participant = state.participants[seatId];
-  return (
-    state.team.includes(seatId) &&
-    Boolean(participant) &&
-    participant.hp > 0 &&
-    !state.returnedSeatIds.includes(seatId)
-  );
-}
-
-export interface ExpeditionReturnInput {
-  readonly seatId: number;
-  readonly actionId: string;
-}
-
-/**
- * Explicit return to council. Only a living team seat may act, and each one
- * must resolve its own return before the public result can be published.
- */
-export function applyExpeditionReturn(
-  state: ExpeditionState,
-  input: ExpeditionReturnInput
-): ExpeditionState {
-  if (
-    !input ||
-    typeof input !== 'object' ||
-    typeof input.actionId !== 'string' ||
-    input.actionId.length === 0
-  ) {
-    throw new ExpeditionError('ACTION_INVALID', 'A return action id is required');
-  }
-  if (state.status === 'active') {
-    throw new ExpeditionError('RETURN_NOT_READY', 'The expedition has not ended');
-  }
-  if (!state.team.includes(input.seatId)) {
-    throw new ExpeditionError('ACTOR', 'That seat is not on the expedition');
-  }
-  const actor = state.participants[input.seatId];
-  if (!actor || actor.hp <= 0) {
-    throw new ExpeditionError('ACTOR', 'A downed seat cannot return');
-  }
-  if (state.processedActionIds.includes(input.actionId)) {
-    throw new ExpeditionError('DUPLICATE_ACTION', 'That action id was already resolved');
-  }
-  if (isExpeditionReturnResolved(state)) {
-    throw new ExpeditionError('RETURN_COMPLETE', 'Every living participant has returned');
-  }
-  if (state.returnedSeatIds.includes(input.seatId)) {
-    throw new ExpeditionError('DUPLICATE_ACTION', 'That seat already returned');
-  }
-  const processedActionIds = [...state.processedActionIds, input.actionId];
-  return {
-    ...state,
-    returnedSeatIds: sortedSeats([...state.returnedSeatIds, input.seatId]),
-    processedActionIds:
-      processedActionIds.length > MAX_PROCESSED_ACTIONS
-        ? processedActionIds.slice(processedActionIds.length - MAX_PROCESSED_ACTIONS)
-        : processedActionIds,
-  };
 }
 
 export function expeditionOutcome(state: ExpeditionState): ExpeditionOutcome | null {

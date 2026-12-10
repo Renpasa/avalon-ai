@@ -171,23 +171,6 @@ export default function GameScreen({ snapshot, busy, status, onAction, onReplay 
           <div className="medieval-panel p-5 space-y-4">
             <h2 className="text-sm font-bold uppercase tracking-widest text-stone-400">行動</h2>
 
-            {snapshot.expedition?.returning && (
-              <div className="space-y-3" data-testid="friends-expedition-return-panel">
-                <p className="text-sm text-stone-300">
-                  遠征已結束。每位存活的隊員都必須返回議會，公開結果才會發布。
-                </p>
-                <button
-                  type="button"
-                  data-testid="friends-expedition-return"
-                  disabled={busy || !snapshot.expedition.self.canReturn}
-                  onClick={() => onAction('expedition', { action: 'return' })}
-                  className="btn-primary w-full"
-                >
-                  {snapshot.expedition.self.canReturn ? '返回議會' : '等待其他隊員返回'}
-                </button>
-              </div>
-            )}
-
             {actions.canConfirmRole && (
               <button
                 type="button"

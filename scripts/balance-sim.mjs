@@ -474,7 +474,6 @@ function bestStep(view) {
 function chooseExpeditionAction(snapshot, context, policyName) {
   const view = snapshot.expedition;
   if (!view) return { type: 'expedition', payload: { action: 'wait' } };
-  if (view.returning) return { type: 'expedition', payload: { action: 'return' } };
   const side = snapshot.private.side;
   const style = evilStyle(policyName);
   const turn = view.turn ?? 1;
@@ -1180,17 +1179,11 @@ export async function simulateMatch(engine, spec) {
     const policyName = policyBySeat.get(seatId);
     const context = contexts.get(seatId);
     let decision;
-    if (snapshot.expedition?.returning) {
-      // The return transition is mechanical; it must not consume a policy
-      // decision or shift the seeded policy stream.
-      decision = { type: 'expedition', payload: { action: 'return' } };
-    } else {
-      try {
-        decision = decide(policyName, snapshot, context);
-      } catch (error) {
-        invalidReason = `policy:${error?.message ?? 'unknown'}`;
-        break;
-      }
+    try {
+      decision = decide(policyName, snapshot, context);
+    } catch (error) {
+      invalidReason = `policy:${error?.message ?? 'unknown'}`;
+      break;
     }
     if (!decision) {
       stuckReason = `policy-null:${policyName}:seat-${seatId}:${snapshot.public.phase}`;

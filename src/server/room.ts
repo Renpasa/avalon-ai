@@ -52,15 +52,12 @@ import {
   ExpeditionError,
   applyCasualtyRegime,
   applyExpeditionAction,
-  applyExpeditionReturn,
   buildExpeditionResult,
-  canReturnFromExpedition,
   chooseExpeditionAction,
   createExpedition,
   expeditionOutcome,
   expeditionViewFor,
   expeditionWitnessFor,
-  isExpeditionReturnResolved,
   publicExpeditionStatus,
   resolveExpeditionMission,
   resolveFielding,
@@ -547,13 +544,11 @@ function permittedActions(
             canActAsHuman &&
             room.phase === 'playing' &&
             gamePhase === 'mission' &&
-            ((room.expedition?.status === 'active' &&
-              room.expedition.team.includes(seat.id) &&
-              selfExpedition !== null &&
-              selfExpedition.hp > 0 &&
-              selfExpedition.ap > 0) ||
-              (room.expedition !== null &&
-                canReturnFromExpedition(room.expedition, seat.id))),
+            room.expedition?.status === 'active' &&
+            room.expedition.team.includes(seat.id) &&
+            selfExpedition !== null &&
+            selfExpedition.hp > 0 &&
+            selfExpedition.ap > 0,
         }
       : {}),
   };
@@ -607,8 +602,6 @@ const SAFE_ACTION_MESSAGES: Record<string, string> = {
   EXPEDITION_TARGET_INVALID: 'That target is not legal',
   EXPEDITION_COOLDOWN: 'That seat must wait before attacking again',
   EXPEDITION_FORBIDDEN: 'That action is not legal for this seat',
-  EXPEDITION_RETURN_NOT_READY: 'The expedition has not ended yet',
-  EXPEDITION_RETURN_COMPLETE: 'Every living participant has already returned',
   FINALE_PHASE: 'The finale is not awaiting that action',
   FINALE_ACTOR: 'That seat is not in the finale',
   FINALE_MOVE_INVALID: 'A legal arena cell is required',
@@ -647,12 +640,11 @@ function asExpeditionRoomError(error: unknown): RoomError {
     const status =
       error.code === 'ACTOR' || error.code === 'FORBIDDEN'
         ? 403
-        : error.code === 'EXPEDITION_NOT_ACTIVE' || error.code === 'RETURN_NOT_READY'
+        : error.code === 'EXPEDITION_NOT_ACTIVE'
           ? 423
           : error.code === 'DUPLICATE_ACTION' ||
               error.code === 'COOLDOWN' ||
-              error.code === 'NO_AP' ||
-              error.code === 'RETURN_COMPLETE'
+              error.code === 'NO_AP'
             ? 409
             : 400;
     return new RoomError(
@@ -997,23 +989,13 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
       room.players.find((player) => player.id === seatId)?.side ?? 'good';
     room.expedition = createExpedition(state.matchId, state.round, team, sideOf, expeditionRules);
     room.expeditionWitness = new Map();
-    // The previous result must not look like this expedition's outcome while
-    // its return stage is still unresolved.
-    room.expeditionResult = null;
     // Injuries remain visible while the seat sits this expedition out; they
     // expire when the expedition returns to council (finalizeExpedition).
   }
 
   function finalizeExpedition(room: InternalRoom): void {
     const expedition = room.expedition;
-    if (
-      !expedition ||
-      !room.state ||
-      expedition.status === 'active' ||
-      !isExpeditionReturnResolved(expedition)
-    ) {
-      return;
-    }
+    if (!expedition || !room.state || expedition.status === 'active') return;
     const outcome = expeditionOutcome(expedition);
     room.expeditionWitness = new Map(
       expedition.team.map((seatId) => [
@@ -1048,26 +1030,7 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
   async function advanceExpeditionAi(room: InternalRoom): Promise<void> {
     for (let guard = 0; guard < 600; guard += 1) {
       const expedition = room.expedition;
-      if (!expedition) return;
-      if (expedition.status !== 'active') {
-        // AI seats use the same return transition a human command uses.
-        const returningSeatId = expedition.team.find((seatId) => {
-          const seat = room.seats.find((entry) => entry.id === seatId);
-          return Boolean(
-            seat?.kind === 'ai' && canReturnFromExpedition(expedition, seatId)
-          );
-        });
-        if (returningSeatId === undefined) return;
-        try {
-          room.expedition = applyExpeditionReturn(expedition, {
-            seatId: returningSeatId,
-            actionId: `ai-return-${expedition.matchId}-${expedition.round}-${expedition.processedActionIds.length}-${returningSeatId}`,
-          });
-        } catch {
-          return;
-        }
-        continue;
-      }
+      if (!expedition || expedition.status !== 'active') return;
       const aiSeatId = expedition.team.find((seatId) => {
         const seat = room.seats.find((entry) => entry.id === seatId);
         const participant = expedition.participants[seatId];
@@ -1196,7 +1159,7 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
       if (state.phase === 'mission') {
         if (room.expedition) {
           await advanceExpeditionAi(room);
-          if (room.expedition && !isExpeditionReturnResolved(room.expedition)) return;
+          if (room.expedition && room.expedition.status === 'active') return;
           finalizeExpedition(room);
           continue;
         }
@@ -1387,33 +1350,15 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
           if (
             room.phase !== 'playing' ||
             room.state.phase !== 'mission' ||
-            !room.expedition
+            !room.expedition ||
+            room.expedition.status !== 'active'
           ) {
             throw new RoomError(423, 'PHASE_LOCKED', 'No expedition is active');
           }
-          const expedition = room.expedition;
-          const action = payload.action;
-          if (expedition.status !== 'active') {
-            if (action !== 'return') {
-              throw new RoomError(423, 'PHASE_LOCKED', 'The expedition has ended');
-            }
-            try {
-              room.expedition = applyExpeditionReturn(expedition, {
-                seatId: seat.id,
-                actionId: input.actionId,
-              });
-            } catch (error) {
-              throw asExpeditionRoomError(error);
-            }
-            await advanceAi(room);
-            break;
-          }
-          if (!expedition.team.includes(seat.id)) {
+          if (!room.expedition.team.includes(seat.id)) {
             throw new RoomError(403, 'ACTOR_MISMATCH', 'Only the expedition team acts on the map');
           }
-          if (action === 'return') {
-            throw new RoomError(423, 'PHASE_LOCKED', 'The expedition has not ended yet');
-          }
+          const action = payload.action;
           if (
             action !== 'move' &&
             action !== 'attack' &&
@@ -1436,7 +1381,7 @@ export function createRoomStore(options: RoomStoreOptions = {}): RoomStore {
             target = Number(payload.target);
           }
           try {
-            room.expedition = applyExpeditionAction(expedition, {
+            room.expedition = applyExpeditionAction(room.expedition, {
               seatId: seat.id,
               actionId: input.actionId,
               action,
