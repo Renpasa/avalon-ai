@@ -119,10 +119,28 @@ function bestMove(legalMoves, target) {
   )[0];
 }
 
+async function completeReturns(ctx, team) {
+  let view = await snap(ctx, 0);
+  for (let step = 0; step < team.length * 2 + 4; step += 1) {
+    if (view.public.expeditionResult) return view;
+    let acted = false;
+    for (const seatId of team) {
+      const seatView = await snap(ctx, seatId);
+      if (seatView.expedition?.self.canReturn) {
+        view = await act(ctx, seatId, 'expedition', { action: 'return' });
+        acted = true;
+        break;
+      }
+    }
+    if (!acted) return view;
+  }
+  throw new Error('Return stage did not resolve');
+}
+
 async function driveObjective(ctx, team, maxSteps = 300) {
   for (let step = 0; step < maxSteps; step += 1) {
     const audit = await snap(ctx, 0);
-    if (!audit.public.expedition?.active) return audit;
+    if (!audit.public.expedition?.active) return completeReturns(ctx, team);
     let acted = false;
     for (const seatId of team) {
       const view = await snap(ctx, seatId);
@@ -155,7 +173,7 @@ async function driveParkedFailure(ctx, team, maxSteps = 300) {
   ];
   for (let step = 0; step < maxSteps; step += 1) {
     const audit = await snap(ctx, 0);
-    if (!audit.public.expedition?.active) return audit;
+    if (!audit.public.expedition?.active) return completeReturns(ctx, team);
     let acted = false;
     for (let index = 0; index < team.length; index += 1) {
       const seatId = team[index];
@@ -473,7 +491,7 @@ test('returning seats keep only their own witness summary and can testify in con
     if (!acted) throw new Error('expedition deadlocked before return');
   }
 
-  const returned = await snap(ctx, 0);
+  const returned = await completeReturns(ctx, team);
   assert.notEqual(returned.public.expeditionResult, undefined);
 
   const actorView = await snap(ctx, actorSeat);
