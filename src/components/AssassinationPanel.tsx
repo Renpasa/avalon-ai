@@ -37,6 +37,10 @@ export default function AssassinationPanel({ assassin, isHuman, players, onSubmi
 
       {isHuman ? (
         <div className="space-y-6">
+          <p className="text-center text-[9px] font-bold text-amber-600/80 tracking-wider">
+            提示：下手前可先到右側 Hall of Voices 觀察或誤導眾人。
+          </p>
+
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
             {validTargets.map(target => (
               <button

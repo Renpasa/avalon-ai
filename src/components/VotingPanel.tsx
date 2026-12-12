@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import type { Player } from '../types/avalon';
 import { ThumbsUp, ThumbsDown, Vote, CheckCircle2, XCircle } from 'lucide-react';
 
@@ -14,10 +14,6 @@ export default function VotingPanel({ players, humanId, proposedTeam, votes, onS
   const [hasVoted, setHasVoted] = useState(false);
   const totalVotes = Object.keys(votes).length;
   const isComplete = totalVotes === players.length;
-
-  useEffect(() => {
-    if (totalVotes === 0) setHasVoted(false);
-  }, [totalVotes]);
 
   const handleVote = (approve: boolean) => {
     setHasVoted(true);
@@ -55,6 +51,10 @@ export default function VotingPanel({ players, humanId, proposedTeam, votes, onS
              })}
            </div>
         </div>
+
+        <p className="text-[9px] font-bold text-amber-600/80 tracking-wider">
+          提示：投票前可先在右側 Hall of Voices 表態或質問。
+        </p>
 
         {!hasVoted && !isComplete ? (
           <div className="grid grid-cols-2 gap-3 w-full pt-2 animate-in fade-in duration-700">

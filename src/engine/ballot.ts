@@ -34,6 +34,10 @@ export function openBallot(
   if (new Set(state.proposedTeam).size !== state.proposedTeam.length) {
     throw new RulesError('TEAM_DUPLICATE', 'Proposed team contains duplicate seat ids');
   }
+  const eliminated = new Set(state.eliminatedSeats ?? []);
+  if (state.proposedTeam.some((seatId) => eliminated.has(seatId))) {
+    throw new RulesError('TEAM_UNKNOWN', 'A spectator cannot join a ballot team');
+  }
   const matchId = matchIdOf(state);
   return Object.freeze({
     matchId,
@@ -41,7 +45,12 @@ export function openBallot(
     leaderId: state.leaderIndex,
     rejectCount: state.rejectCount,
     proposedTeam: Object.freeze([...state.proposedTeam]),
-    seats: Object.freeze(players.map((p) => p.id).sort((a, b) => a - b)),
+    seats: Object.freeze(
+      players
+        .map((p) => p.id)
+        .filter((seatId) => !eliminated.has(seatId))
+        .sort((a, b) => a - b)
+    ),
     snapshot,
     submissions: Object.freeze({}),
     closed: false,
@@ -160,6 +169,9 @@ export function openMissionRound(
   for (const seatId of state.proposedTeam) {
     if (!Number.isInteger(seatId) || !players.some((p) => p.id === seatId)) {
       throw new RulesError('TEAM_UNKNOWN', `Seat ${seatId} is not at this table`);
+    }
+    if ((state.eliminatedSeats ?? []).includes(seatId)) {
+      throw new RulesError('TEAM_UNKNOWN', `Seat ${seatId} is a spectator`);
     }
   }
   const matchId = matchIdOf(state);

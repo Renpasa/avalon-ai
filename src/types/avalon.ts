@@ -76,14 +76,77 @@ export const TEAM_COMPOSITION: Record<number, { good: number; evil: number }> = 
   8:  { good: 5, evil: 3 },
   9:  { good: 6, evil: 3 },
   10: { good: 6, evil: 4 },
+  12: { good: 8, evil: 4 },
+};
+
+/**
+ * AV-08: the only user-selectable research seat counts. Five remains the R0
+ * control and classic rooms keep TEAM_COMPOSITION; 7/10/12 expedition rooms
+ * use this frozen split and the finale below.
+ */
+export const EXPERIMENTAL_SEATS: readonly number[] = [7, 10, 12];
+
+export const EXPERIMENTAL_COMPOSITION: Record<number, RoleComposition> = {
+  7: { good: 5, evil: 2 },
+  10: { good: 7, evil: 3 },
+  12: { good: 8, evil: 4 },
+};
+
+/**
+ * Every supplied role fits its composition exactly. Twelve seats exercise the
+ * complete supported role pool; smaller tables drop the surplus evil roles.
+ */
+export const EXPERIMENTAL_SPECIAL_ROLES: Record<number, readonly Role[]> = {
+  7: ['merlin', 'percival', 'assassin', 'morgana'],
+  10: ['merlin', 'percival', 'assassin', 'morgana', 'mordred'],
+  12: [
+    'merlin',
+    'percival',
+    'assassin',
+    'morgana',
+    'mordred',
+    'oberon',
+  ],
 };
 
 // ── Game Config ────────────────────────────────────────
+/**
+ * Research-only casualty handling. Omitted on every live path, so the R0
+ * `temporary` default is unchanged.
+ */
+export type CasualtyRegime = 'temporary' | 'lasting' | 'elimination';
+
+/**
+ * Research-only victory candidates. `classic` plus the four bounded variants
+ * described in `research/variant-rules-20261207.md`; omitted is R0 classic.
+ */
+export type VictoryRule =
+  | 'classic'
+  | 'casualty_aware'
+  | 'no_assassination'
+  | 'short_2_of_5';
+
+/** Explicit research variant. Never inferred from live settings. */
+export interface VariantRules {
+  readonly casualty: CasualtyRegime;
+  readonly victory: VictoryRule;
+}
+
+/** Research-only role split; classic tables still use TEAM_COMPOSITION. */
+export interface RoleComposition {
+  readonly good: number;
+  readonly evil: number;
+}
+
 export interface GameConfig {
   playerCount: number;              // 5-10
   specialRoles: Role[];             // toggled special roles
   humanPlayerIndex: number;         // which seat is the human
   useLakeOfAvalon: boolean;         // 湖中女神
+  /** Research-only override; omitted means TEAM_COMPOSITION[playerCount]. */
+  roleComposition?: RoleComposition;
+  /** Research-only rules; omitted means the live R0 rules. */
+  variant?: VariantRules;
 }
 
 // ── Visibility result ──────────────────────────────────

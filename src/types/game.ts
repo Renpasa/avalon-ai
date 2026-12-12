@@ -21,6 +21,21 @@ export interface ChatMessage {
   timestamp: number;
 }
 
+export type PublicClaimKind = 'accuse' | 'defend';
+
+/**
+ * A structured public accusation or defense. It is public by construction:
+ * it may only reference table names, never roles, sides or private facts.
+ */
+export interface PublicClaim {
+  readonly id: string;
+  readonly round: number;
+  readonly actorId: number;
+  readonly kind: PublicClaimKind;
+  readonly targetId: number;
+  readonly text: string;
+}
+
 export interface GameState {
   /** Opaque identity for one match. Secret ballots/missions never cross it. */
   matchId: string;
@@ -52,12 +67,21 @@ export interface GameState {
   // End game
   winner: Side | null;
 
+  /** Research-only spectator seats. Empty on every live R0 path. */
+  eliminatedSeats: number[];
+  /** Research-only terminal cause, e.g. `unable_to_field`. Null on R0. */
+  endReason: string | null;
+
   // Milestone 3: AI Memory & Logs
   gameHistory: GameActionEvent[];
   trustMatrix: number[][]; // [viewerId][targetId] -> 0.0 to 1.0
 
   // Milestone 4: Chat Integration
   chatHistory: ChatMessage[];
+
+  // Goal #202 Sprint 02: structured public accusations/defenses. Append-only
+  // public table events used by AI trust heuristics; never private knowledge.
+  publicClaims?: PublicClaim[];
 
   // Goal #202: seat-private knowledge. Keyed by seat id, never rendered to
   // other seats and reset by createInitialGameState for every new match.
@@ -101,8 +125,11 @@ export interface PublicSnapshot {
   readonly lakeHistory: readonly number[];
   readonly missionResults: readonly MissionResult[];
   readonly winner: Side | null;
+  readonly eliminatedSeats: readonly number[];
+  readonly endReason: string | null;
   readonly history: readonly GameActionEvent[];
   readonly chat: readonly { readonly senderId: number | 'system'; readonly text: string }[];
+  readonly publicClaims: readonly PublicClaim[];
   readonly players: readonly PublicPlayer[];
 }
 
@@ -153,6 +180,7 @@ export const MISSION_SIZES: Record<number, number[]> = {
   8: [3, 4, 4, 5, 5],
   9: [3, 4, 4, 5, 5],
   10: [3, 4, 4, 5, 5],
+  12: [3, 4, 4, 5, 5],
 };
 
 // Returns whether the current mission requires 2 fails to actually fail
