@@ -1,56 +1,57 @@
-# 🗡️ Avalon AI: The Council of Deception
+# Avalon AI
 
-**Avalon AI** is a strategic social deduction game (based on The Resistance: Avalon) where you play alongside **LLM-powered AI agents**. Test your intuition against advanced AI that can propose teams, vote with strategic intent, and even attempt to assassinate Merlin.
+A browser game of Avalon (The Resistance: Avalon) with Gemini-powered AI seats. One person plays against 4–9 AI players that propose teams, vote, play mission cards, use the Lady of the Lake, and attempt the final assassination.
 
-![Medieval Aesthetic](https://raw.githubusercontent.com/Renpasa/avalon-ai/master/public/assets/epic_bg.png)
+Live demo: https://avalon-ai-two.vercel.app
 
-## 🌟 Key Features
+## What it does
 
-- **Advanced AI Agents**: Powered by **Google Gemini**, every AI player has its own personality, reasoning logic, and strategic goals.
-- **Unified Dashboard**: A clean, single-screen "Council View" that integrates the Round Table, Chat, Action Panels, and Game Log—no scrolling required.
-- **Medieval Aesthetic**: Custom-crafted UI featuring parchment textures, iron borders, and Cinzel typography for an immersive dark fantasy experience.
-- **Real-time Logic**: A robust game engine that manages complex state transitions (Proposing -> Voting -> Mission -> Lake -> Assassination).
-- **Client-Side Security**: API Key is handled exclusively via `sessionStorage` and never persisted to disk or sent to a third-party server besides Google.
+- Runs the full Avalon phase loop: team proposal, voting, missions, Lady of the Lake, assassination, and win/loss resolution.
+- Runs each AI seat through a **seat-scoped context**. The prompt contains only that seat's role, legal night vision, private facts, trust row, compact memory, persona, and a frozen public snapshot. Other seats' hidden data never enters the payload.
+- Treats the TypeScript rules engine as the final authority. Illegal actions return `RulesError` codes instead of being silently coerced; Good seats cannot play fail cards.
+- Supports three visible modes: live Gemini calls, deterministic mock mode with no network calls, and heuristic fallback when a model call fails. The provenance label stays `mixed` if a match used more than one mode.
+- Keeps the Gemini API key in `sessionStorage`; it is sent to Google only for live model calls.
 
-## 🛠️ Tech Stack
+## Stack
 
-- **Core**: React 18 + TypeScript + Vite
-- **Styling**: Tailwind CSS (Custom Medieval Theme)
-- **AI Engine**: Google Generative AI SDK (`@google/generative-ai`)
-- **Icons**: Lucide React
+React 19, TypeScript, Vite, Tailwind CSS 4, `@google/generative-ai`, `lucide-react`.
 
-## 🚀 Quick Start
+## Run locally
 
-### 1. Clone the repository
-```bash
-git clone https://github.com/Renpasa/avalon-ai.git
-cd avalon-ai
+Prerequisites: Node.js 22+, pnpm.
+
+```sh
+pnpm install
+pnpm dev
 ```
 
-### 2. Install dependencies
-```bash
-npm install
+Open the local Vite URL. On the setup screen you can either:
+
+- paste a Google Gemini API key and play with live model calls, or
+- enable **Mock Mode** to play against deterministic AI without an API key or provider calls.
+
+## Checks
+
+```sh
+pnpm lint
+pnpm build
+node --test tests/*.test.mjs
 ```
 
-### 3. Run the development server
-```bash
-npm run dev
-```
+The test suite uses Node's built-in test runner. It loads the engine modules through Vite and covers seat-scoped context, simultaneous ballots, mission cards, Lady of the Lake, assassination, match identity, and fallback provenance (36 tests in 6 files).
 
-### 4. Setup API Key
-Once the app is running, enter your **Google Gemini API Key** in the setup screen. 
-> [!TIP]
-> You can also enable **Mock Mode** to test the game flow without consuming your API quota!
+## Project layout
 
-## 📜 How to Play
+- `src/engine/` — rules engine, seat context, prompts, LLM manager, Gemini transport, AI heuristics, provenance.
+- `src/components/` — setup screen, role reveal, game board, voting/mission/lake/assassination panels, chat and logs.
+- `src/types/` — game state and Avalon role types.
+- `tests/` — engine and context regression tests.
 
-1. **Setup**: Choose the number of players (5-10) and enter your name.
-2. **The Goal**: 
-   - **Good Team**: Pass 3 missions and protect Merlin.
-   - **Evil Team**: Fail 3 missions or successfully assassinate Merlin at the game's end.
-3. **The Council**: Use the **Chat** to influence other players and look for patterns in the **Game Log**.
+Default live model: `gemini-2.5-flash` in `src/engine/transport.ts`.
 
----
+## Limits
 
-*Made with 🗡️ and 🤖 by Renpasa.*
-
+- The game runs entirely in the browser; there is no multiplayer server or persisted match history.
+- The API key is entered by the player and kept only for the browser session. Do not use a production key in a shared browser.
+- AI behavior still depends on the model. The engine blocks illegal moves, but it does not verify the quality of the AI's reasoning.
+- No `LICENSE` file is present in this repository; add one before reusing the code outside personal/portfolio use.
