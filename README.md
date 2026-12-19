@@ -143,4 +143,4 @@ avalon-ai/
 ## Limits and License
 
 - AI behavior depends on the model. The rules engine blocks illegal moves, but it does not verify the quality of the AI's reasoning.
-- No `LICENSE` file is present in this repository. Add a license before reusing the code outside personal or portfolio use.
+- This repository is licensed under the MIT License. See `LICENSE` for the full text.
