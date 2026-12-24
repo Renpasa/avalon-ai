@@ -28,7 +28,7 @@ function App() {
 
   return (
     <div className="min-h-screen bg-zinc-950 text-stone-300 relative overflow-x-hidden">
-      {/* Dynamic Background */}
+
       <div 
         className="fixed inset-0 z-0 pointer-events-none"
         style={{ 
@@ -38,11 +38,11 @@ function App() {
         }}
       />
       
-      {/* Dark Overlay as requested */}
+
       <div className="fixed inset-0 z-0 bg-black/50 pointer-events-none" />
 
       <main className="relative z-10 mx-auto max-w-7xl px-4 py-10 min-h-screen flex flex-col items-center">
-        {/* content wrapper */}
+
         <div className="w-full">
           {phase === 'setup' && <SetupScreen onStart={handleStart} />}
 
@@ -61,7 +61,7 @@ function App() {
           )}
         </div>
 
-        {/* API Key — Moved to the bottom in setup phase */}
+
         {phase === 'setup' && (
           <div className="w-full max-w-4xl mt-12 animate-in slide-in-from-bottom-4 duration-1000">
             <div className="medieval-panel p-6 border-iron">
@@ -70,13 +70,13 @@ function App() {
           </div>
         )}
 
-        {/* Subtle Footer */}
+
         <footer className="mt-auto pt-20 pb-10 opacity-20 text-[10px] font-black tracking-[0.5em] uppercase text-center w-full">
           Camelot AI Engine v2.0 • Eternal Shadow vs Sacred Light
         </footer>
       </main>
 
-      {/* Global Grain/Noise/Parchment Overlay for texture as requested */}
+
       <div className="fixed inset-0 pointer-events-none opacity-40 bg-[url('https://grainy-gradients.vercel.app/noise.svg')] mix-blend-overlay z-50" />
       <div className="fixed inset-0 pointer-events-none bg-[#f4ecd8] mix-blend-multiply opacity-30 z-40" />
     </div>

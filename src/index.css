@@ -2,9 +2,9 @@
 
 @layer base {
   body {
-    /* Base background is now the dark velvety/stone texture of Camelot */
+
     @apply bg-zinc-950 text-stone-300 selection:bg-amber-900/50;
-    /* Primary font is Playfair for slightly decorative readability, headings will be Cinzel */
+
     font-family: 'Playfair Display', serif;
   }
   
@@ -14,23 +14,23 @@
 }
 
 @layer components {
-  /* Replace glassmorphism with heavy medieval textures */
+
   .medieval-panel {
     @apply relative bg-zinc-900 border-2 border-zinc-800 shadow-[0_0_20px_rgba(212,175,55,0.4)] text-stone-300 overflow-hidden;
   }
 
 
-  /* Distressed iron or dark metal borders */
+
   .border-iron {
     @apply border-zinc-800 ring-1 ring-black/50;
   }
 
-  /* Luxurious royal red/gold accents */
+
   .bg-royal-red {
     @apply bg-red-950 border border-red-900;
   }
 
-  /* Magical dark purple accents */
+
   .bg-mystic-purple {
     @apply bg-indigo-950 border border-indigo-900;
   }
@@ -58,7 +58,7 @@
   }
 }
 
-/* Animations that fit a slower, heavier medieval theme */
+
 @keyframes flicker {
   0%, 100% { opacity: 1; transform: scale(1); }
   50% { opacity: 0.8; transform: scale(1.02); }
@@ -77,12 +77,12 @@
   animation: magical-float 6s ease-in-out infinite;
 }
 
-/* 3D perspective for Tarot Cards */
+
 .card-perspective {
   perspective: 1500px;
 }
 
-/* Scrollbar styling - old world style */
+
 ::-webkit-scrollbar {
   width: 8px;
 }

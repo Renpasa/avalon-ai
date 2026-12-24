@@ -1,9 +1,6 @@
 import type { Persona } from '../types/avalon';
 
-/**
- * Public table personas. They change voice, risk appetite and target
- * preference only; they never reveal or grant role knowledge.
- */
+/** Public personas: voice and risk appetite only, no role knowledge. */
 export const PERSONAS: readonly Persona[] = Object.freeze([
   Object.freeze({ id: 'bulwark', name: '鐵壁', speech: '短句、務實、先問證據', boldness: 0.2, caution: 0.9 }),
   Object.freeze({ id: 'ember', name: '餘燼', speech: '熱切、煽動、主動帶風向', boldness: 0.9, caution: 0.2 }),

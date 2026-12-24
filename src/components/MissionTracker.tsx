@@ -28,7 +28,7 @@ export default function MissionTracker({ playerCount, currentRound, results }: P
           const isFinished = res !== 'pending';
           const needsTwo = requiresTwoFails(playerCount, index);
 
-          // Advanced circle styling
+
           let circleClass = 'border-2 transition-all duration-700 w-16 h-16 flex items-center justify-center rounded-2xl relative overflow-hidden';
           
           if (res === 'success') {
@@ -44,12 +44,12 @@ export default function MissionTracker({ playerCount, currentRound, results }: P
           return (
             <div key={index} className="flex flex-col items-center gap-3">
               <div className={circleClass}>
-                {/* Visual effects for finished states */}
+
                 {isFinished && (
                    <div className="absolute inset-0 bg-gradient-to-t from-white/5 to-transparent pointer-events-none" />
                 )}
                 
-                {/* Icons */}
+
                 {res === 'success' ? (
                   <Shield size={28} className="drop-shadow-[0_2px_4px_rgba(0,0,0,0.5)]" />
                 ) : res === 'fail' ? (
@@ -63,14 +63,14 @@ export default function MissionTracker({ playerCount, currentRound, results }: P
                   <span className="text-xl font-black opacity-30">{size}</span>
                 )}
                 
-                {/* 2-fail warning marker */}
+
                 {needsTwo && !isFinished && (
                   <div className="absolute top-1 right-1 h-4 w-4 rounded-md bg-red-500 flex items-center justify-center text-[8px] font-black text-white shadow-lg border border-red-400 animate-pulse">
                     2!
                   </div>
                 )}
 
-                {/* Shimmer on current */}
+
                 {isCurrent && (
                    <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/5 to-transparent -translate-x-full animate-[shimmer_3s_infinite]" />
                 )}

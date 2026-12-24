@@ -3,13 +3,11 @@ import { ROLE_SIDE } from '../types/avalon';
 import type { GameActionEvent, GameState, PrivateFact } from '../types/game';
 import { personaForSeat } from './persona';
 
-// ── 1. Initialization ─────────────────────────────────────
+
 
 /**
- * Trust is a value from 0.0 (enemy) to 1.0 (ally). 0.5 is neutral.
- *
- * The matrix is a belief derived only from legal private knowledge (own role,
- * own night vision). It never consults another seat's true role.
+ * Trust 0.0 (enemy) to 1.0 (ally), 0.5 neutral. Derived only from legal
+ * private knowledge (own role, own night vision).
  */
 export function initializeTrustMatrix(players: Player[]): number[][] {
   const count = players.length;
@@ -43,7 +41,7 @@ export function initializeTrustMatrix(players: Player[]): number[][] {
   return matrix;
 }
 
-// ── 2. Dynamics (Updates) ────────────────────────────────
+
 
 function hasConfirmedFact(
   privateFacts: Record<number, PrivateFact[]> | undefined,
@@ -56,9 +54,8 @@ function hasConfirmedFact(
 }
 
 /**
- * Update beliefs from public mission outcomes only. Never reads another seat's
- * role; a viewer's own side decides whether the viewer reasons about the
- * mission at all. Confirmed Lake facts are locked and survive later updates.
+ * Update beliefs from public mission outcomes only. Confirmed Lake facts
+ * are locked and survive later updates.
  */
 export function applyActionToTrustMatrix(
   matrix: number[][],
@@ -97,7 +94,7 @@ export function applyActionToTrustMatrix(
   return newMatrix;
 }
 
-// ── 3. Behaviors ─────────────────────────────────────────
+
 
 export function aiProposeTeam(state: GameState, leaderId: number, countToPick: number): number[] {
   const viewerTrust = state.trustMatrix?.[leaderId] ?? [];
@@ -155,10 +152,7 @@ export function aiPlayCard(
   return 'fail';
 }
 
-/**
- * Assassination fallback using only legal information: the assassin's own
- * identity and the allies it legally sees. It never reads true roles.
- */
+/** Assassination fallback from legal information only (own identity, legally seen allies). */
 export function aiAssassinate(
   _state: GameState,
   assassin: Player,

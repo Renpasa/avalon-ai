@@ -45,33 +45,33 @@ const CharacterCard: React.FC<Props> = ({ role, side, revealed = true, onClick, 
         hover:-translate-y-4 hover:scale-105`}
       style={{ transformStyle: 'preserve-3d' }}
     >
-      {/* Container holding the front and back */}
+
       <div 
         className={`relative w-full h-full transition-transform duration-1000 ${revealed ? '[transform:rotateY(0deg)]' : '[transform:rotateY(180deg)]'}`}
         style={{ transformStyle: 'preserve-3d' }}
       >
         
-        {/* === FRONT OF CARD === */}
+
         <div 
           className="absolute inset-0 backface-hidden bg-zinc-900 border-[3px] border-zinc-700/80 flex flex-col"
           style={{ backfaceVisibility: 'hidden' }}
         >
-           {/* Card Art */}
+
            <div className="relative h-[65%] w-full overflow-hidden border-b-2 border-zinc-800">
              <img 
                src={imageUrl} 
                alt={ROLE_LABELS[role]} 
                className="object-cover w-full h-full transform transition-transform duration-1000 group-hover:scale-110" 
              />
-             {/* Vignette Overlay */}
+
              <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,transparent_20%,rgba(0,0,0,0.8)_100%)] pointer-events-none" />
-             {/* Allegiance Tint */}
+
              <div className={`absolute inset-0 mix-blend-overlay opacity-40 ${isGood ? 'bg-blue-600' : 'bg-red-700'}`} />
            </div>
 
-           {/* Card Text Area (Parchment/Iron vibe) */}
+
            <div className="relative h-[35%] w-full bg-zinc-950 flex flex-col items-center pt-3 px-4 text-center">
-             {/* Ornamental divider */}
+
              <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-transparent via-amber-700/50 to-transparent" />
              
              <h4 className={`text-xl font-black uppercase tracking-widest ${isGood ? 'text-amber-100' : 'text-red-200'} drop-shadow-[0_2px_2px_rgba(0,0,0,1)]`} style={{ fontFamily: "'Cinzel', serif" }}>
@@ -89,20 +89,20 @@ const CharacterCard: React.FC<Props> = ({ role, side, revealed = true, onClick, 
              </p>
            </div>
            
-           {/* Card Frame Inner Border */}
+
            <div className="absolute inset-2 border border-amber-900/30 pointer-events-none mix-blend-overlay" />
         </div>
 
-        {/* === BACK OF CARD === */}
+
         <div 
           className="absolute inset-0 backface-hidden bg-zinc-900 border-[3px] border-zinc-700/80 flex items-center justify-center overflow-hidden"
           style={{ backfaceVisibility: 'hidden', transform: 'rotateY(180deg)' }}
         >
-           {/* Card Back Texture */}
+
            <div className="absolute inset-0 opacity-20 bg-[url('https://grainy-gradients.vercel.app/noise.svg')] pointer-events-none mix-blend-overlay" />
            <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(40,40,40,1)_0%,rgba(10,10,10,1)_100%)]" />
            
-           {/* Ornamental Card Back Design */}
+
            <div className="relative w-3/4 h-[85%] border-2 border-amber-900/40 rounded-sm flex flex-col items-center justify-center p-4">
               <div className="absolute top-2 left-2 w-4 h-4 border-t-2 border-l-2 border-amber-900/40" />
               <div className="absolute top-2 right-2 w-4 h-4 border-t-2 border-r-2 border-amber-900/40" />
@@ -123,7 +123,7 @@ const CharacterCard: React.FC<Props> = ({ role, side, revealed = true, onClick, 
         </div>
       </div>
 
-      {/* Thinking Halo Overlay (If LLM is processing) */}
+
       {isLLMThinking && (
         <div className="absolute inset-0 flex items-center justify-center z-50 pointer-events-none bg-black/40">
            <div className="absolute inset-0 border-4 border-indigo-500/50 animate-pulse" />

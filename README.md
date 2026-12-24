@@ -140,6 +140,17 @@ avalon-ai/
 - Do not use a production API key in a shared browser profile.
 - Each AI request is built from a seat-scoped context so hidden role and night-action data from other seats is not included in the payload.
 
+## Project documents
+
+This README is the human visitor front page. Working details live in:
+
+- [AGENTS.md](AGENTS.md) — agent map and commands
+- [docs/PRODUCT.md](docs/PRODUCT.md) — product goal and scope
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — code organisation and state
+- [docs/DESIGN.md](docs/DESIGN.md) — visual rules used by the current UI
+- [docs/SECURITY.md](docs/SECURITY.md) — hidden-information and API-key rules
+- [ROADMAP.md](ROADMAP.md) — current work index
+
 ## Limits and License
 
 - AI behavior depends on the model. The rules engine blocks illegal moves, but it does not verify the quality of the AI's reasoning.

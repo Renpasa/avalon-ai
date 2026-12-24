@@ -40,7 +40,7 @@ export default function SetupScreen({ onStart }: Props) {
     setPlayerCount(count);
     if (humanIndex >= count) setHumanIndex(0);
 
-    let roles = [...selectedRoles];
+    const roles = [...selectedRoles];
     const newComp = TEAM_COMPOSITION[count];
     while (true) {
       const goodCount = roles.filter((r) => ROLE_SIDE[r] === 'good').length;
@@ -65,7 +65,7 @@ export default function SetupScreen({ onStart }: Props) {
 
   return (
     <div className="mx-auto max-w-4xl space-y-12 pb-20 animate-in fade-in slide-in-from-bottom-8 duration-1000 font-serif">
-      {/* ── Hero Section ─────────────────────────────────────── */}
+
       <div className="text-center space-y-6 pt-10">
         <div className="inline-flex items-center justify-center p-3 rounded-full bg-[#8b0000]/80 border border-[#4a0000] mb-4 shadow-[0_0_20px_rgba(212,175,55,0.4)]">
           <Swords className="text-[#f4ecd8]" size={32} />
@@ -80,9 +80,9 @@ export default function SetupScreen({ onStart }: Props) {
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-8 items-start">
         <div className="space-y-8">
-          {/* ── Player Count ───────────────────────────────── */}
+
           <section className={`${parchmentPanel} p-8 space-y-6 group`}>
-            {/* Inner noise overlay just for the parchment */}
+  
             <div className="absolute inset-0 opacity-20 bg-[url('https://grainy-gradients.vercel.app/noise.svg')] pointer-events-none mix-blend-overlay" />
             
             <h2 className={`relative z-10 flex items-center gap-3 text-xl font-bold ${letterpress}`}>
@@ -111,7 +111,7 @@ export default function SetupScreen({ onStart }: Props) {
             </div>
           </section>
 
-          {/* ── Your Seat ──────────────────────────────────── */}
+
           <section className={`${parchmentPanel} p-8 space-y-6`}>
             <div className="absolute inset-0 opacity-20 bg-[url('https://grainy-gradients.vercel.app/noise.svg')] pointer-events-none mix-blend-overlay" />
             
@@ -134,7 +134,7 @@ export default function SetupScreen({ onStart }: Props) {
         </div>
 
         <div className="space-y-8">
-          {/* ── Special Roles ──────────────────────────────── */}
+
           <section className={`${parchmentPanel} p-8 space-y-8`}>
             <div className="absolute inset-0 opacity-20 bg-[url('https://grainy-gradients.vercel.app/noise.svg')] pointer-events-none mix-blend-overlay" />
             
@@ -212,7 +212,7 @@ export default function SetupScreen({ onStart }: Props) {
             </div>
           </section>
 
-          {/* ── Lake of Avalon Toggle ──────────────────────── */}
+
           <button 
             onClick={() => setUseLake(!useLake)}
             className={`w-full ${parchmentPanel} p-6 flex items-center justify-between group transition-all duration-500`}
@@ -229,7 +229,7 @@ export default function SetupScreen({ onStart }: Props) {
               </div>
             </div>
             
-            {/* Retro Checkbox */}
+
             <div className={`relative z-10 w-8 h-8 rounded-sm border-2 border-[#5c4033] flex items-center justify-center transition-colors ${useLake ? 'bg-[#f4ecd8]' : 'bg-[#d4c3a3]'}`}>
               {useLake && <X size={20} strokeWidth={4} className="text-[#8b0000]" />}
             </div>

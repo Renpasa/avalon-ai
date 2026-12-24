@@ -74,11 +74,7 @@ function actionRequirement(context: SeatContext, action: LlmAction): string {
   return `正義即將完成第三次任務。你是刺客，必須指認梅林。以 \`action.assassinate\` 回傳一名玩家的 ID。合法目標：${targets}。`;
 }
 
-/**
- * Seat-scoped prompt. The provider sees exactly one seat's role, legal night
- * vision, private facts, trust beliefs, compact memory, persona and the frozen
- * public snapshot. No other seat's hidden data is present.
- */
+/** Prompt scoped to one seat: its role, legal vision, facts, trust, memory, persona, public snapshot. */
 export function buildSeatPrompt(context: SeatContext, action: LlmAction): string {
   const snapshot = context.public;
 
@@ -177,11 +173,7 @@ Return strictly JSON with no markdown:
 `;
 }
 
-/**
- * Backwards-compatible single-seat builder used by existing engine tests. It
- * now routes through the authorized seat context, so it cannot leak other
- * seats' hidden data either.
- */
+/** Single-seat builder for engine tests; routes through the authorized seat context. */
 export function buildSinglePrompt(
   player: Player,
   state: GameState,
