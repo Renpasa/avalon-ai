@@ -40,10 +40,7 @@ export interface LlmManagerOptions {
 const defaultSleep = (ms: number): Promise<void> =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-/**
- * One seat per request. There is deliberately no batch/multi-seat path: each
- * provider call carries exactly one seat's authorized context.
- */
+/** One seat per provider call; no batch/multi-seat path. */
 export class LlmManager {
   private readonly transport?: LlmTransport;
   private readonly fixedMode?: LlmMode;
@@ -156,7 +153,7 @@ export class LlmManager {
     return { data, receipt };
   }
 
-  /** Deterministic in-process fixture. Never calls a provider. */
+  /** Deterministic in-process fixture; no provider calls. */
   private mockResponse(context: SeatContext, request: SeatRequest): LLMResponse {
     const player = request.players.find((p) => p.id === context.seatId);
     if (!player) throw new Error(`Unknown seat ${context.seatId}`);

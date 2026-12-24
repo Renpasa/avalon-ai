@@ -34,7 +34,7 @@ export default function VoteTracker({ rejectCount }: Props) {
                       : 'bg-slate-900 border-slate-800 text-slate-700'
                   }`}
               >
-                {/* Visual feedback for filled */}
+
                 {isFilled && (
                   <div className="absolute inset-0 bg-gradient-to-t from-white/10 to-transparent pointer-events-none" />
                 )}
@@ -44,7 +44,7 @@ export default function VoteTracker({ rejectCount }: Props) {
                   ${isCritical ? 'animate-bounce' : ''}`} 
                 />
                 
-                {/* Danger indicator on 5 */}
+
                 {isCritical && !isFilled && (
                    <div className="absolute inset-0 border border-red-500/50 rounded-xl animate-ping opacity-20" />
                 )}

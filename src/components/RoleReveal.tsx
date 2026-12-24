@@ -26,7 +26,7 @@ export default function RoleReveal({ players, humanIndex, onContinue }: Props) {
       </div>
 
       <div className="flex flex-col md:flex-row gap-10 items-center justify-center">
-        {/* Main Role Card Container */}
+
         <div className="flex flex-col items-center space-y-8">
           <div className="relative">
             <CharacterCard
@@ -45,7 +45,7 @@ export default function RoleReveal({ players, humanIndex, onContinue }: Props) {
           )}
         </div>
 
-        {/* Vision & Info Panel */}
+
         {revealed && (
           <div className="flex-1 w-full max-w-md space-y-6 animate-in slide-in-from-right-8 fade-in duration-1000">
             <div className="medieval-panel p-6 border-iron">
@@ -62,7 +62,7 @@ export default function RoleReveal({ players, humanIndex, onContinue }: Props) {
                 </div>
               </div>
 
-              {/* Visibility List */}
+
               <div className="space-y-4">
                 <h3 className="flex items-center gap-2 text-xs font-black text-slate-500 uppercase tracking-widest">
                   <Eye size={14} className="text-amber-500" /> 你的視野資訊
@@ -109,7 +109,7 @@ export default function RoleReveal({ players, humanIndex, onContinue }: Props) {
         )}
       </div>
 
-      {/* Background reveal list */}
+
       {revealed && (
         <div className="grid grid-cols-5 md:grid-cols-10 gap-2 opacity-30 px-4">
           {players.map(p => (

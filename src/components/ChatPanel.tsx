@@ -15,12 +15,6 @@ export default function ChatPanel({ messages, players, humanId, onSendMessage, d
   const [text, setText] = useState('');
   const bottomRef = useRef<HTMLDivElement>(null);
 
-  // Auto-scroll disabled per user request
-  /*
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
-  */
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -31,10 +25,10 @@ export default function ChatPanel({ messages, players, humanId, onSendMessage, d
 
   return (
     <div className="flex flex-col h-full w-full rounded-sm medieval-panel border-iron animate-in fade-in slide-in-from-right-4 duration-700">
-      {/* Texture Overlay */}
+
       <div className="absolute inset-0 bg-[url('https://grainy-gradients.vercel.app/noise.svg')] opacity-10 pointer-events-none mix-blend-overlay z-0" />
       
-      {/* Header */}
+
       <div className="relative z-10 flex items-center justify-between bg-zinc-950/80 px-6 py-4 border-b-2 border-zinc-800 shadow-md">
         <div className="flex items-center gap-3">
           <div className="p-2 border border-amber-900/50 text-amber-600 bg-zinc-900 rounded-sm">
@@ -53,7 +47,7 @@ export default function ChatPanel({ messages, players, humanId, onSendMessage, d
         </div>
       </div>
 
-      {/* Messages Area */}
+
       <div className="relative z-10 flex-1 overflow-y-auto p-6 space-y-6 scrollbar-thin scrollbar-thumb-zinc-700">
         {messages.length === 0 ? (
           <div className="flex flex-col h-full items-center justify-center text-stone-600 text-center space-y-4 px-10">
@@ -115,7 +109,7 @@ export default function ChatPanel({ messages, players, humanId, onSendMessage, d
         <div ref={bottomRef} />
       </div>
 
-      {/* Input Area */}
+
       <form onSubmit={handleSubmit} className="relative z-10 p-5 bg-zinc-950 border-t-2 border-zinc-800 shadow-[0_-10px_20px_rgba(0,0,0,0.5)]">
         <div className="relative group/input">
           <input

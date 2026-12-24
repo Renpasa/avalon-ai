@@ -59,9 +59,9 @@ export function createInitialGameState(config: GameConfig, players: Player[]): G
   };
 }
 
-// ── Transitions ────────────────────────────────────────
 
-// 1. Propose team -> Voting phase
+
+
 export function proposeTeam(
   state: GameState,
   teamIds: number[],
@@ -114,7 +114,7 @@ export function proposeTeam(
   };
 }
 
-// 2. Submit votes -> Mission phase OR next proposal
+
 export function submitVotes(
   state: GameState,
   votes: Record<number, boolean>,
@@ -179,14 +179,14 @@ export function submitVotes(
   const isApproved = approveCount > rejectCount;
 
   if (isApproved) {
-    // Mission approved, go to mission phase
+
     return { ...state, votes: normalized, phase: 'mission', missionCards: [], gameHistory, trustMatrix };
   }
 
-  // Mission rejected
+
   const newRejectCount = state.rejectCount + 1;
 
-  // Check auto-lose condition (5 rejects)
+
   if (newRejectCount >= 5) {
     const newResults = [...state.missionResults];
     newResults[state.round] = 'fail';
@@ -210,7 +210,7 @@ export function submitVotes(
     return nextState;
   }
 
-  // Advance leader, stay in proposing
+
   return {
     ...state,
     votes: normalized,
@@ -223,7 +223,7 @@ export function submitVotes(
   };
 }
 
-// 3. Execute mission -> RoundEnd phase
+
 export function executeMission(
   state: GameState,
   submissions: Record<number, 'success' | 'fail'>,
@@ -334,7 +334,7 @@ export function executeMission(
   return resolveRound(nextState, config, players);
 }
 
-// 4. Resolve round -> Lake OR next Proposing phase
+
 export function resolveRound(state: GameState, config: GameConfig, players: Player[]): GameState {
   const nextRound = state.round + 1;
   const nextLeader = (state.leaderIndex + 1) % config.playerCount;
@@ -369,7 +369,7 @@ export function resolveRound(state: GameState, config: GameConfig, players: Play
   return nextState;
 }
 
-// 5. Assassination Phase Resolution
+
 export function resolveAssassination(
   state: GameState,
   targetId: number,
@@ -407,7 +407,7 @@ export function resolveAssassination(
   };
 }
 
-// ── Utils ──────────────────────────────────────────────
+
 export function checkWinCondition(state: GameState): Side | null {
   if (state.goodWins >= 3) return 'good';
   if (state.evilWins >= 3) return 'evil';

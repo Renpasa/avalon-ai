@@ -12,8 +12,6 @@ interface Props {
 export default function AssassinationPanel({ assassin, isHuman, players, onSubmit }: Props) {
   const [selected, setSelected] = useState<number | null>(null);
 
-  // Targets are everyone except the assassin and known evils (Oberon is unknown to assassin though, 
-  // but for simplicity, let's just let the assassin pick anyone else).
   const validTargets = players.filter(p => p.id !== assassin.id);
 
   return (

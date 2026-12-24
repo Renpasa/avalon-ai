@@ -12,7 +12,6 @@ interface Props {
 export default function MissionPanel({ player, onPlayCard, missionCardsPlayed, totalRequired }: Props) {
   const [played, setPlayed] = useState(false);
 
-  // If this component mounts for a new round/player, reset
   useEffect(() => {
     setPlayed(false);
   }, [player.id, totalRequired]);

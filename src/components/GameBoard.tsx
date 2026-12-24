@@ -68,7 +68,7 @@ export default function GameBoard({ players, config, onRestart }: Props) {
   const [pendingVotes, setPendingVotes] = useState<Record<number, boolean>>({});
   const [pendingCards, setPendingCards] = useState<Record<number, 'success' | 'fail'>>({});
 
-  // A later live success must never relabel an earlier fallback as live.
+  // A later success must not relabel an earlier fallback.
   const aiMode = summarizeModes(modeHistory) ?? llmManager.mode;
 
   const phaseKey = `${state.round}:${state.phase}:${state.leaderIndex}`;
@@ -97,7 +97,7 @@ export default function GameBoard({ players, config, onRestart }: Props) {
     setPendingCards((prev) => (Object.keys(prev).length > 0 ? {} : prev));
   }, [phaseKey]);
 
-  // ── AI LLM Integration (one seat per request) ──────────
+
   useEffect(() => {
     if (state.phase === 'finished') {
       setIsLLMThinking('');
@@ -459,7 +459,7 @@ export default function GameBoard({ players, config, onRestart }: Props) {
 
   return (
     <div className="h-screen flex flex-col bg-zinc-950 text-slate-200 overflow-hidden font-serif">
-      {/* 1. HUD: Prograss & Trackers */}
+
       <div className="flex-none p-3 border-b border-zinc-800 bg-zinc-900/50 backdrop-blur-md z-30">
         <div className="max-w-7xl mx-auto flex items-center justify-between">
           <div className="flex items-center gap-6">
@@ -499,9 +499,9 @@ export default function GameBoard({ players, config, onRestart }: Props) {
         </div>
       </div>
 
-      {/* 2. DASHBOARD BODY */}
+
       <div className="flex-1 flex overflow-hidden">
-        {/* Table & Log */}
+
         <div className="flex-[1.4] relative flex flex-col items-center justify-center p-4 bg-[radial-gradient(circle_at_center,rgba(40,40,40,0.2)_0%,transparent_70%)] overflow-hidden">
           <div className="flex-1 w-full h-full flex items-center justify-center">
             <div className="scale-[0.8] lg:scale-[0.9] xl:scale-100 transform transform-gpu">
@@ -520,7 +520,7 @@ export default function GameBoard({ players, config, onRestart }: Props) {
             </div>
           </div>
 
-          {/* Integrated Game Log (Bottom of center area) */}
+
           <div className="flex-none w-full max-w-2xl h-32 bg-black/40 border border-zinc-800/50 rounded-lg p-3 overflow-y-auto scrollbar-hide mb-2 opacity-90 transition-opacity">
             <div className="flex flex-col gap-1.5 text-xs font-mono text-stone-400 uppercase tracking-tight">
               {gameLog.slice().reverse().map((l, i) => (
@@ -533,9 +533,9 @@ export default function GameBoard({ players, config, onRestart }: Props) {
           </div>
         </div>
 
-        {/* Interaction & Chat */}
+
         <div className="flex-1 flex flex-col border-l border-zinc-800 bg-zinc-900/10 backdrop-blur-sm overflow-hidden">
-          {/* Action Area (Top) */}
+
           <div className="flex-none p-4 border-b border-zinc-800/50 min-h-[160px] flex items-center justify-center bg-zinc-950/40">
             {state.phase === 'proposing' && (
               <ProposalPanel leader={players[state.leaderIndex]} isHumanLeader={state.leaderIndex === config.humanPlayerIndex} requiredSize={MISSION_SIZES[config.playerCount]?.[state.round] || 0} currentTeam={state.proposedTeam} onSubmit={handleProposeTeam} />
@@ -577,7 +577,7 @@ export default function GameBoard({ players, config, onRestart }: Props) {
             )}
           </div>
 
-          {/* Chat Area (Bottom) */}
+
           <div className="flex-1 overflow-hidden">
             <ChatPanel messages={state.chatHistory} players={players} humanId={config.humanPlayerIndex} onSendMessage={(text) => pushChat(config.humanPlayerIndex, text)} disabled={!!isLLMThinking || state.phase === 'lake'} />
           </div>
