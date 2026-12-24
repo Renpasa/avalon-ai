@@ -3,10 +3,10 @@ import { ROLE_SIDE } from '../types/avalon';
 import type { GameState, GameActionEvent, PrivateFact } from '../types/game';
 import { RulesError } from './errors';
 
-export function shouldTriggerLake(finishedRoundIndex: number, hasLake: boolean): boolean {
+export function shouldTriggerLake(nextRoundIndex: number, hasLake: boolean): boolean {
   if (!hasLake) return false;
 
-  return finishedRoundIndex === 2 || finishedRoundIndex === 3 || finishedRoundIndex === 4;
+  return nextRoundIndex === 2 || nextRoundIndex === 3 || nextRoundIndex === 4;
 }
 
 export function inspectPlayer(
