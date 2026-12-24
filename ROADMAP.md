@@ -14,4 +14,4 @@ GitHub wins if this file disagrees.
 | [ ] | Visual direction | The shipped UI follows [docs/DESIGN.md](docs/DESIGN.md); no new 2D/2.5D direction has been chosen (#7). | #7 | — | Human Triage: choose the visual direction before any scene implementation (#7). |
 | [ ] | TS6133 build-fix draft | Draft PR #1 (2026-11-02) fixes unused-variable build errors and adds a vitest suite that is not in the current tree; later merged PRs report passing builds (#8). | — | #1 | Verify `pnpm build` at HEAD, then the Human closes #1 as superseded if the build passes. |
 | [x] | Documents and clean-up | A small document set, fewer comments and safer code; the game rules are unchanged (#13 merged 2026-12-24). | — | — | None. |
-| [ ] | CI | No check ran on a change before. Build and tests now run; `pnpm lint` still has 4 errors (setState inside an effect) and is not part of it. | — | #CI | Human merges; then fix the 4 lint errors. |
+| [ ] | CI | No check ran on a change before. Build and tests now run; `pnpm lint` still has 4 errors (setState inside an effect) and is not part of it. | — | #14 | Human merges; then fix the 4 lint errors. |
