@@ -51,14 +51,10 @@ independent players, not as one model performing the whole table (#7).
 - Meaningful pre-decision discussion (accusation, defence, deception,
   response, memory) is part of that prototype direction (#7).
 - A draft experimental prototype (7/10/12-player variant, 30-second
-  finale, friends match in two browsers) exists in PR #9 and is waiting
-  at the Human trial/merge gate. It is not merged product direction (#9).
+  finale, friends match in two browsers) was not adopted; #9 was closed
+  unmerged on 2026-12-24 and its branch is kept.
 
 ## Open questions
-
-Open question for the Human: Should the multiplayer friends-match
-prototype in draft PR #9 become the product direction, or does the
-product stay one human against AI seats?
 
 Open question for the Human: Which visual direction should be chosen —
 2D top-down/isometric council, 2.5D seated round table, or staying with
