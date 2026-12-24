@@ -53,11 +53,7 @@ export function formatPublicMissionLog(
   return `任務結算完畢！成功 ${event.successes} / 失敗 ${event.fails}（隊伍 [${event.team.join(', ')}]）`;
 }
 
-/**
- * Build the immutable public table view. It intentionally omits every hidden
- * field (role, side, visibility, trust rows, private facts, unannounced votes,
- * unpublished mission cards).
- */
+/** Immutable public table view: hidden fields (roles, votes, cards) omitted. */
 export function createPublicSnapshot(state: GameState, players: Player[]): PublicSnapshot {
   const publicPlayers: PublicPlayer[] = players
     .map((p) => Object.freeze({ id: p.id, name: p.name, isAI: p.isAI }))
@@ -98,10 +94,7 @@ function memoryLines(snapshot: PublicSnapshot, facts: readonly PrivateFact[]): s
   return [...publicLines, ...privateLines].slice(-6);
 }
 
-/**
- * Assemble only the information this seat is authorized to use. Other seats'
- * roles, sides, visibility, private facts and memories never enter this object.
- */
+/** Only this seat's authorized information; other seats' hidden data excluded. */
 export function createSeatContext(
   seatId: number,
   state: GameState,

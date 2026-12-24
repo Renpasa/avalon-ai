@@ -25,46 +25,35 @@ export interface GameState {
   /** Opaque identity for one match. Secret ballots/missions never cross it. */
   matchId: string;
 
-  // Turn ordering
   round: number; // 0 to 4 (representing 1st to 5th round)
   leaderIndex: number;
   rejectCount: number; // 0 to 5. 5 = evil auto-win current round
 
-  // Proposal phase
   proposedTeam: number[];
 
-  // Voting phase
   votes: Record<number, boolean>; // playerId -> approve
 
-  // Mission phase
   missionCards: ('success' | 'fail')[];
   missionResults: MissionResult[]; // length 5
   
-  // Game progression
   phase: GamePhase;
   goodWins: number;
   evilWins: number;
 
-  // Lake of Avalon
   lakeHolder: number | null; // null if not enabled
   lakeHistory: number[]; // those who have been inspected
 
-  // End game
   winner: Side | null;
 
-  // Milestone 3: AI Memory & Logs
   gameHistory: GameActionEvent[];
   trustMatrix: number[][]; // [viewerId][targetId] -> 0.0 to 1.0
 
-  // Milestone 4: Chat Integration
   chatHistory: ChatMessage[];
 
-  // Goal #202: seat-private knowledge. Keyed by seat id, never rendered to
-  // other seats and reset by createInitialGameState for every new match.
+  // Seat-private knowledge, keyed by seat id; reset for every new match.
   privateFacts?: Record<number, PrivateFact[]>;
 }
 
-// ── Goal #202: seat-private facts ─────────────────────
 
 /** A fact a seat privately confirmed at the table. */
 export interface LakeFact {
@@ -76,7 +65,6 @@ export interface LakeFact {
 
 export type PrivateFact = LakeFact;
 
-// ── Goal #202: immutable public view ──────────────────
 
 export interface PublicPlayer {
   readonly id: number;
@@ -84,11 +72,7 @@ export interface PublicPlayer {
   readonly isAI: boolean;
 }
 
-/**
- * Everything every seat may know at a point in time. Deliberately excludes
- * roles, sides, visibility, trust rows, private facts, unannounced votes and
- * unpublished mission cards.
- */
+/** Everything every seat may know; hidden fields (roles, votes, cards) excluded. */
 export interface PublicSnapshot {
   readonly round: number;
   readonly leaderIndex: number;
@@ -106,7 +90,6 @@ export interface PublicSnapshot {
   readonly players: readonly PublicPlayer[];
 }
 
-// ── Goal #202: per-seat authorized context ────────────
 
 export type LlmAction = 'propose' | 'vote' | 'mission' | 'assassinate';
 export type LlmMode = 'live' | 'mock' | 'fallback';
@@ -145,7 +128,7 @@ export interface SeatContext {
   readonly public: PublicSnapshot;
 }
 
-// ── Mission Sizes Table ──────────────────────────────
+
 export const MISSION_SIZES: Record<number, number[]> = {
   5: [2, 3, 2, 3, 3],
   6: [2, 3, 4, 3, 4],
@@ -155,7 +138,6 @@ export const MISSION_SIZES: Record<number, number[]> = {
   10: [3, 4, 4, 5, 5],
 };
 
-// Returns whether the current mission requires 2 fails to actually fail
 export function requiresTwoFails(playerCount: number, round: number): boolean {
   return playerCount >= 7 && round === 3; // round is 0-indexed, so 3 is the 4th round
 }

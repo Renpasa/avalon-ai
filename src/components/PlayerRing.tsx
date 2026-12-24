@@ -60,7 +60,7 @@ export default function PlayerRing({
                 ${canBeSelected ? 'cursor-pointer hover:border-amber-700/50 hover:bg-zinc-800/60' : ''}
                 ${isHuman ? 'ring-1 ring-amber-500/20' : ''}`}
             >
-              {/* Avatar Token - Compact */}
+
               <div className="relative shrink-0">
                 {isLeader && (
                   <div className="absolute -top-2 -left-2 flex h-6 w-6 items-center justify-center rounded-full bg-red-900 text-amber-200 shadow-lg z-30 border border-red-950">
@@ -90,7 +90,7 @@ export default function PlayerRing({
                 </div>
               </div>
 
-              {/* Name and Status */}
+
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2">
                   <p className={`text-sm font-black tracking-widest uppercase truncate
@@ -116,7 +116,7 @@ export default function PlayerRing({
                 </div>
               </div>
 
-              {/* Interaction Hint */}
+
               {canBeSelected && (
                 <div className="shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
                    <div className={`w-6 h-6 rounded-full border-2 flex items-center justify-center

@@ -1,10 +1,6 @@
 import type { LlmMode } from '../types/game';
 
-/**
- * Per-action LLM provenance for one match. A match is only `live`, `mock` or
- * `fallback` when every recorded action had that origin; any mixture stays
- * `mixed` forever. A later live success must never erase an earlier fallback.
- */
+/** A match is `live`/`mock`/`fallback` only if every action had that origin; any mixture stays `mixed`. */
 export type ModeSummary = LlmMode | 'mixed';
 
 export function appendModes(history: readonly LlmMode[], modes: readonly LlmMode[]): LlmMode[] {

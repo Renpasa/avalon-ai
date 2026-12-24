@@ -30,7 +30,7 @@ export default function VotingPanel({ players, humanId, proposedTeam, votes, onS
   return (
     <div className="relative group overflow-hidden rounded-2xl medieval-panel p-4 border-iron shadow-2xl animate-in zoom-in-95 duration-500">
       <div className="relative flex flex-col items-center text-center space-y-4">
-        {/* Phase Header */}
+
         <div className="flex items-center gap-3">
           <div className="p-2 rounded-lg bg-purple-900/50 border border-purple-500/30 text-purple-400">
             <Vote size={20} />
@@ -76,7 +76,7 @@ export default function VotingPanel({ players, humanId, proposedTeam, votes, onS
           </div>
         ) : (
           <div className="w-full space-y-4 animate-in fade-in duration-700">
-            {/* Progress / Status */}
+
             <div className="space-y-2">
                <div className="flex items-center justify-between">
                   {!isComplete ? (
@@ -97,7 +97,7 @@ export default function VotingPanel({ players, humanId, proposedTeam, votes, onS
                </div>
             </div>
 
-            {/* Results Revealed only when done */}
+
             {isComplete && (
                <div className="p-3 rounded-xl bg-slate-950/50 border border-white/5 space-y-3 pt-4 animate-in slide-in-from-bottom-2">
                 <h4 className="flex items-center justify-center gap-2 text-[9px] font-black text-slate-600 uppercase tracking-widest">

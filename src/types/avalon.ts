@@ -1,7 +1,7 @@
-// ── Sides ──────────────────────────────────────────────
+
 export type Side = 'good' | 'evil';
 
-// ── Roles ──────────────────────────────────────────────
+
 export type Role =
   | 'merlin'
   | 'percival'
@@ -38,11 +38,8 @@ export const ROLE_SIDE: Record<Role, Side> = {
 export const SPECIAL_GOOD_ROLES: Role[] = ['merlin', 'percival'];
 export const SPECIAL_EVIL_ROLES: Role[] = ['assassin', 'morgana', 'mordred', 'oberon'];
 
-// ── Player ─────────────────────────────────────────────
-/**
- * A persona only changes voice, preference and risk appetite. It is public
- * table flavour and must never grant role visibility or extra facts.
- */
+
+/** Public table flavour (voice, risk appetite); grants no role knowledge. */
 export interface Persona {
   id: string;
   name: string;
@@ -68,7 +65,7 @@ export interface Player {
   visibleLabels: Record<number, string>;
 }
 
-// ── Good / Evil Ratio per player count ─────────────────
+
 export const TEAM_COMPOSITION: Record<number, { good: number; evil: number }> = {
   5:  { good: 3, evil: 2 },
   6:  { good: 4, evil: 2 },
@@ -78,7 +75,7 @@ export const TEAM_COMPOSITION: Record<number, { good: number; evil: number }> = 
   10: { good: 6, evil: 4 },
 };
 
-// ── Game Config ────────────────────────────────────────
+
 export interface GameConfig {
   playerCount: number;              // 5-10
   specialRoles: Role[];             // toggled special roles
@@ -86,7 +83,7 @@ export interface GameConfig {
   useLakeOfAvalon: boolean;         // 湖中女神
 }
 
-// ── Visibility result ──────────────────────────────────
+
 export interface VisibilityInfo {
   canSee: number[];
   labels: Record<number, string>;

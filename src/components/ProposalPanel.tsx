@@ -29,7 +29,7 @@ export default function ProposalPanel({ leader, isHumanLeader, requiredSize, cur
   return (
     <div className="relative group overflow-hidden rounded-2xl medieval-panel p-4 border-iron shadow-2xl animate-in zoom-in-95 duration-500">
       <div className="relative flex flex-col items-center text-center space-y-4">
-        {/* Phase Header */}
+
         <div className="flex items-center gap-3">
           <div className={`p-2 rounded-lg border shadow-sm 
             ${isHumanLeader ? 'bg-indigo-900/50 border-indigo-500/30 text-indigo-400' : 'bg-slate-900/50 border-slate-700 text-slate-500'}`}>

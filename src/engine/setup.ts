@@ -13,7 +13,7 @@ import {
 } from '../types/avalon';
 import { personaForSeat } from './persona';
 
-// ── Helpers ────────────────────────────────────────────
+
 
 /** Fisher-Yates shuffle (in-place, returns same ref) */
 function shuffle<T>(arr: T[]): T[] {
@@ -24,7 +24,7 @@ function shuffle<T>(arr: T[]): T[] {
   return arr;
 }
 
-// ── Slot Validation ────────────────────────────────────
+
 
 export interface SlotStatus {
   goodSlots: number;
@@ -77,30 +77,20 @@ export function getSlotStatus(playerCount: number, selected: Role[]): SlotStatus
   };
 }
 
-// ── Role Assignment ────────────────────────────────────
 
-/**
- * Given a config, produce a shuffled list of Players with roles assigned.
- *
- * Algorithm:
- * 1. Place all selected special roles into a pool.
- * 2. Fill remaining good slots with 'loyal_servant'.
- * 3. Fill remaining evil slots with 'minion'.
- * 4. Shuffle the pool, assign to seats.
- * 5. Compute visibility for each player.
- */
+
 export function assignRoles(config: GameConfig): Player[] {
   const { playerCount, specialRoles, humanPlayerIndex } = config;
   const comp = TEAM_COMPOSITION[playerCount];
   if (!comp) throw new Error(`Invalid player count: ${playerCount}`);
 
-  // Build role pool
+
   const rolePool: Role[] = [...specialRoles];
 
   const specialGoodCount = specialRoles.filter((r) => ROLE_SIDE[r] === 'good').length;
   const specialEvilCount = specialRoles.filter((r) => ROLE_SIDE[r] === 'evil').length;
 
-  // Fill generic roles
+
   for (let i = 0; i < comp.good - specialGoodCount; i++) rolePool.push('loyal_servant');
   for (let i = 0; i < comp.evil - specialEvilCount; i++) rolePool.push('minion');
 
@@ -112,7 +102,7 @@ export function assignRoles(config: GameConfig): Player[] {
 
   shuffle(rolePool);
 
-  // Create players
+
   const players: Player[] = rolePool.map((role, idx) => ({
     id: idx,
     name: idx === humanPlayerIndex ? '你 (You)' : `AI-${idx}`,
@@ -124,7 +114,7 @@ export function assignRoles(config: GameConfig): Player[] {
     visibleLabels: {},
   }));
 
-  // Compute visibility
+
   for (const player of players) {
     const vis = calculateVisibility(player, players);
     player.visibleTo = vis.canSee;
@@ -134,7 +124,7 @@ export function assignRoles(config: GameConfig): Player[] {
   return players;
 }
 
-// ── Visibility Mask ────────────────────────────────────
+
 
 /**
  * Compute what a given player can see during the night phase.

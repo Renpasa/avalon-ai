@@ -3,14 +3,9 @@ import { ROLE_SIDE } from '../types/avalon';
 import type { GameState, GameActionEvent, PrivateFact } from '../types/game';
 import { RulesError } from './errors';
 
-/**
- * The Lake of Avalon can be used after round 2, 3, and 4.
- * Internally, rounds are 0-indexed (0=R1, 1=R2, 2=R3, 3=R4, 4=R5).
- * So after round 1, round 2, and round 3.
- */
 export function shouldTriggerLake(finishedRoundIndex: number, hasLake: boolean): boolean {
   if (!hasLake) return false;
-  // trigger after 2nd, 3rd, 4th rounds (indexes 1, 2, 3)
+
   return finishedRoundIndex === 2 || finishedRoundIndex === 3 || finishedRoundIndex === 4;
 }
 
@@ -38,7 +33,6 @@ export function inspectPlayer(
   const holder = players.find((p) => p.id === actorId);
   if (!holder) throw new RulesError('TARGET_INVALID', 'Player not found');
 
-  // Standard Avalon: the Lake reveals the target's true side to the holder.
   const allegiance: Side = ROLE_SIDE[target.role];
 
   // The holder privately learns the target's side; only their own trust row is
@@ -60,11 +54,11 @@ export function inspectPlayer(
   const action: GameActionEvent = {
     type: 'lake',
     round: state.round,
-    holderId: state.lakeHolder!,
+    holderId: actorId, // == state.lakeHolder, checked above
     targetId,
   };
 
-  // Update state: new holder, add to history, back to proposing
+
   const newState: GameState = {
     ...state,
     lakeHistory: [...state.lakeHistory, targetId],
