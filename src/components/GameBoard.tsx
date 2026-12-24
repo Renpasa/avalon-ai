@@ -457,6 +457,8 @@ export default function GameBoard({ players, config, onRestart }: Props) {
     );
   }
 
+  const assassinPlayer = players.find((p) => p.role === 'assassin');
+
   return (
     <div className="h-screen flex flex-col bg-zinc-950 text-slate-200 overflow-hidden font-serif">
 
@@ -562,10 +564,10 @@ export default function GameBoard({ players, config, onRestart }: Props) {
                 <p className="text-[10px] text-amber-900 font-black uppercase tracking-[0.4em]">等待湖中女神持有者查驗...</p>
               </div>
             )}
-            {state.phase === 'assassination' && (
+            {state.phase === 'assassination' && assassinPlayer && (
               <AssassinationPanel
-                assassin={players.find((p) => p.role === 'assassin')!}
-                isHuman={players.find((p) => p.role === 'assassin')?.id === config.humanPlayerIndex}
+                assassin={assassinPlayer}
+                isHuman={assassinPlayer.id === config.humanPlayerIndex}
                 players={players}
                 onSubmit={(tid) =>
                   dispatch((s) => {

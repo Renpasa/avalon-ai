@@ -54,7 +54,7 @@ export function inspectPlayer(
   const action: GameActionEvent = {
     type: 'lake',
     round: state.round,
-    holderId: state.lakeHolder!,
+    holderId: actorId, // == state.lakeHolder, checked above
     targetId,
   };
 

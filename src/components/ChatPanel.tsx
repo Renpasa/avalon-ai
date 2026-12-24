@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react';
+import { useState } from 'react';
 import type { Player } from '../types/avalon';
 import type { ChatMessage } from '../types/game';
 import { Send, ScrollText, Info } from 'lucide-react';
@@ -13,7 +13,7 @@ interface Props {
 
 export default function ChatPanel({ messages, players, humanId, onSendMessage, disabled }: Props) {
   const [text, setText] = useState('');
-  const bottomRef = useRef<HTMLDivElement>(null);
+
 
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -106,7 +106,7 @@ export default function ChatPanel({ messages, players, humanId, onSendMessage, d
             );
           })
         )}
-        <div ref={bottomRef} />
+
       </div>
 
 
