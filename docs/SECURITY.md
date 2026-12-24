@@ -45,8 +45,8 @@
   for tests and evidence; `SpyTransport` records the exact payload per
   seat without network access (`src/engine/transport.ts`).
 - There is no game server and no persisted match history in the current
-  product code (README). Draft PR #9 prototypes multiplayer rooms; it is
-  not merged and adds no current security boundary (see [ROADMAP.md](../ROADMAP.md)).
+  product code (README). A prototype of multiplayer rooms (#9) was closed
+  unmerged, so it adds no security boundary.
 
 ## How to check
 
